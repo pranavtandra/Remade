@@ -143,9 +143,9 @@ const defaultLicense: Record<Community, string> = { software: "Unknown", hardwar
  * kept where still valid: license always, category if it fits the new kind, status if it is an
  * ordinary project status.
  */
-export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic" | "status" | "license">, kind?: { topic: boolean }) {
-  // `kind` pins project vs discussion when a type name exists as both ("Looking for Contributors" in m/software).
-  const topic = kind ? kind.topic : postTypes(community).includes(type) && !isProjectType(community, type);
+export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic" | "status" | "license">, pinTopic?: boolean) {
+  // `pinTopic` fixes project vs discussion when a type name exists as both ("Looking for Contributors" in m/software).
+  const topic = pinTopic ?? (postTypes(community).includes(type) && !isProjectType(community, type));
   let status: string;
   if (topic) status = type;
   else if (type !== "Project" && isProjectType(community, type)) status = type;
@@ -157,10 +157,23 @@ export function draftDefaults(community: Community, type: string, current?: Pick
   return { topic, status, category, license: current ? current.license : defaultLicense[community] };
 }
 
-/** Change a draft's post type. A published post or remake keeps its kind (project or discussion). */
+/** A published post or a remake keeps its community and its kind (project or discussion). */
+export const kindLocked = (draft: Pick<Item, "id" | "parent">) => !!(draft.id || draft.parent);
+
+/** Post types the editor offers for this draft: all of them for a new post, only its own kind once locked. */
+export function typesFor(draft: Pick<Item, "id" | "parent" | "community" | "topic">) {
+  const c = asCommunity(draft.community) ?? "hardware";
+  const all = postTypes(c);
+  if (!kindLocked(draft)) return all;
+  return all.filter((t) => (draft.topic ? isTopicType(c, t) : isProjectType(c, t)));
+}
+
+/** Change a draft's post type. A locked draft keeps its kind; a type of the other kind leaves it unchanged. */
 export function retype(draft: Pick<Item, "id" | "parent" | "community" | "category" | "topic" | "status" | "license">, type: string) {
   const c = asCommunity(draft.community) ?? "hardware";
-  return draftDefaults(c, type, draft, draft.id || draft.parent ? { topic: draft.topic } : undefined);
+  if (!kindLocked(draft)) return draftDefaults(c, type, draft);
+  if (!typesFor(draft).includes(type)) return { topic: draft.topic, status: draft.status, category: draft.category, license: draft.license };
+  return draftDefaults(c, type, draft, draft.topic);
 }
 
 /** Move a draft to another community, keeping it a project or a discussion and keeping its type when that type exists there. */
@@ -172,13 +185,12 @@ export function switchCommunity(draft: Pick<Item, "community" | "topic" | "statu
 
 /** Bring a stored post's type-dependent fields into line with what the editor offers (old seed data, old drafts). */
 export function normalizeDraft<T extends Item>(x: T): T {
-  const c = asCommunity(x.community) ?? "hardware";
   // Only discussions are corrected: an unlisted project status may be a legacy value the author chose, so it is kept.
-  const typeOk = !x.topic || isTopicType(c, x.status);
-  const categoryOk = !x.topic || topicCategories[c].includes(x.category);
-  if (typeOk && categoryOk) return x;
-  const fixed = draftDefaults(c, x.topic ? (typeOk ? x.status : "Discussion") : "Project", x);
-  return { ...x, status: typeOk ? x.status : fixed.status, category: categoryOk ? x.category : fixed.category };
+  if (!x.topic) return x;
+  const c = asCommunity(x.community) ?? "hardware";
+  const statusOk = isTopicType(c, x.status), categoryOk = topicCategories[c].includes(x.category);
+  if (statusOk && categoryOk) return x;
+  return { ...x, status: statusOk ? x.status : "Discussion", category: categoryOk ? x.category : topicCategories[c][0] };
 }
 
 /** Reasons offered when reporting a post, comment or member. Shared by every report form. */

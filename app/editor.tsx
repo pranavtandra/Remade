@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { software, blank, asCommunity, switchCommunity, normalizeDraft, retype, postType, postTypes, topicCategories, projectStatuses, isProjectType, isTopicType, type Item } from "./model";
+import { software, blank, asCommunity, switchCommunity, normalizeDraft, retype, typesFor, kindLocked, postType, topicCategories, projectStatuses, type Item } from "./model";
 export default function Editor({
   initial,
   sources,
@@ -20,7 +20,7 @@ export default function Editor({
       ...JSON.parse(localStorage.getItem(key) || "null"),
     })),
     [preview,P]=useState(false),[busy,B]=useState(false),[progress,U]=useState(0),[saved,S]=useState(true),[msg,X]=useState('')
-const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=!b.id&&!b.parent?postTypes(community):postTypes(community).filter(t=>b.topic?isTopicType(community,t):isProjectType(community,t))
+const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=typesFor(b),locked=kindLocked(b)
 
   useEffect(() => {
     try {
@@ -35,8 +35,11 @@ const sw=software(b),community=asCommunity(b.community)??'hardware',type=postTyp
     options?: string[],
     required = false,
   ) {
+    // A saved value that is no longer offered (e.g. a legacy status) is shown as-is, so what you see is what is saved.
+    const current = String(b[k] || "");
+    if (options && current && !options.includes(current)) options = [current, ...options];
     let props = {
-      value: String(b[k] || options?.[0] || ""),
+      value: current || options?.[0] || "",
       required,
       onChange: (
         e: React.ChangeEvent<
@@ -87,7 +90,7 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
 <h1>{b.id?'Edit post':b.extra?'Combine projects':b.parent?'Remake this build':'New post'}</h1>
 <p role="status">{saved?'Draft saved on this device':'Draft storage full. Keep this page open.'}</p>
 <div className="fields">
-<label>Community<select disabled={!!b.id||!!b.parent} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
+<label>Community<select disabled={locked} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
 <label>Post type<select value={type} onChange={e=>set({...b,...retype(b,e.target.value)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
 </div>
       {sources.length > 1 && (

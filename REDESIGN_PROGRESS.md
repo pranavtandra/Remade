@@ -163,11 +163,11 @@ A review of the deployed cleanup found these regressions. All are fixed:
 - Switching community turned "Looking for Contributors" between a project and a discussion. `switchCommunity()` keeps the post's kind.
 - Editing old seed discussions showed values that were not the stored ones. `normalizeDraft()` brings status and category into line when the editor opens. A published post keeps its kind on type change.
 
-- Follow-up (checkpoint 5b): retyping a published software discussion to "Looking for Contributors" replaced its category with "Developer Tools". The type-change rule moved from the editor into `retype()` in `model.ts` and keeps the post's kind and category; it is unit-tested. Opening the editor no longer resets an unlisted project status.
+- Follow-up (checkpoint 5b): retyping a published software discussion to "Looking for Contributors" replaced its category with "Developer Tools". The type-change rule moved from the editor into `retype()` in `model.ts`, with one `kindLocked()` check and `typesFor()` list shared by the editor; it keeps the post's kind and category and ignores types of the other kind. Selects now show a saved value that is no longer listed, so what you see is what is saved. Opening the editor no longer resets an unlisted project status.
 
 Same-community "Combine" on match cards was left as is (cross-community only) pending a product decision.
 
-Tests: 18 unit (4 new), plus an integration check for the inherited-name feed parameters. The full suite was re-run and passes.
+Tests: 22 unit after the follow-ups, plus an integration check for the inherited-name feed parameters. The full suite was re-run and passes.
 
 ## Known limitations and blockers
 

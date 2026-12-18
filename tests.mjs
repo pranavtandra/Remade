@@ -6,6 +6,8 @@ import {
   draftDefaults,
   switchCommunity,
   retype,
+  typesFor,
+  kindLocked,
   normalizeDraft,
   projectStatuses,
   topicCategories,
@@ -188,12 +190,13 @@ test("Retyping a published discussion keeps it a discussion with a valid categor
   assert.equal(next.topic, true);
   assert.equal(next.status, "Looking for Contributors");
   assert.equal(next.category, "Code Review");
-  assert.ok(topicCategories.software.includes(next.category));
-  // A new draft with the same choice becomes a project
-  assert.equal(retype({ ...post, id: "" }, "Looking for Contributors").topic, false);
+  // A new (unlocked) draft with the same choice becomes a project
+  const draft = { ...post, id: "" };
+  assert.equal(kindLocked(draft), false);
+  assert.equal(retype(draft, "Looking for Contributors").topic, false);
   // A remake stays a project
-  const remake = { ...blank, parent: "p", community: "software", topic: false, status: "Abandoned", category: "Developer Tools", license: "MIT" };
-  assert.deepEqual(retype(remake, "Open for Adoption"), { topic: false, status: "Open for Adoption", category: "Developer Tools", license: "MIT" });
+  const remake = { ...blank, parent: "p", community: "software", topic: false, status: "Abandoned", category: "CLI", license: "MIT" };
+  assert.deepEqual(retype(remake, "Open for Adoption"), { topic: false, status: "Open for Adoption", category: "CLI", license: "MIT" });
 });
 
 test("Opening the editor keeps an unlisted project status", () => {
@@ -205,4 +208,16 @@ test("Migration merges duplicate preferences per user, never across users", () =
   const ev = (id, user, target) => ({ id, user, target, kind: "preference", body: "", ref: "", date: 1 });
   const d = migrate({ me: "", users: [], items: [], events: [ev("1", "u", "sent a message"), ev("2", "u", "message"), ev("3", "v", "message")] });
   assert.deepEqual(d.events.map((e) => e.user + ":" + e.target), ["u:message", "v:message"]);
+});
+
+test("A locked post is only offered, and only accepts, types of its own kind", () => {
+  const discussion = { ...blank, id: "t1", community: "software", topic: true, status: "Discussion", category: "Code Review", license: "Attribution" };
+  assert.ok(typesFor(discussion).includes("Looking for Contributors"));
+  assert.ok(!typesFor(discussion).includes("Project"));
+  assert.deepEqual(retype(discussion, "Project"), { topic: true, status: "Discussion", category: "Code Review", license: "Attribution" });
+  const project = { ...blank, id: "p1", community: "software", topic: false, status: "Revived", category: "CLI", license: "MIT" };
+  assert.ok(!typesFor(project).includes("Poll"));
+  assert.equal(retype(project, "Poll").status, "Revived");
+  // New drafts see every type
+  assert.ok(typesFor({ ...project, id: "" }).includes("Poll"));
 });
