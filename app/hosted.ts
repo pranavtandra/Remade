@@ -9,7 +9,7 @@ import type { cookies } from "next/headers";
 import { z } from "zod";
 import { seed } from "./seed";
 import { upgrade } from "./communities";
-import type { Data } from "./model";
+import { migrate, type Data } from "./model";
 
 type Store = {
   data: Data;
@@ -33,7 +33,8 @@ export async function hosted(
   const store: Store = current
     ? await new Response(current.stream).json()
     : { data: upgrade(seed()), accounts: [], sessions: [] };
-  const d = store.data;
+  const d = migrate(store.data);
+  store.data = d;
   store.sessions = store.sessions.filter((x) => x.expires > Date.now());
   let me = store.sessions.find((x) => x.digest === digest(token))?.name || "";
   async function save(data: Data) {

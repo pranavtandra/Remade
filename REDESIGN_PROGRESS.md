@@ -142,7 +142,7 @@ Every open item from the first review is done, plus the findings from a second r
 - **Feed tables** (`board-data.ts`): `SORTS`, `VIEWS`/`VIEW_OPTIONS`, `PERIODS`, `FILTER_FIELDS`, `HIDDEN_PARAMS` drive both the server ranking and the feed UI. `boardData` returns typed `BoardMeta`/`IndexItem` (in `model.ts`), which removes the casts and the model↔board-data type cycle.
 - **Model helpers**: `lineage()`, `rankMatches()`, `tally()`, `lines()`, `link()`, `messageHref()`, `conversationRef()`, `threadKey()`. The project page, feed lineage panel, matches and discussion use them instead of inline copies. Match cards receive their computed match instead of recomputing it.
 - **Draft rules**: `draftDefaults()`, `postTypes()`, `postType()`, `topicCategories`, `projectStatuses`. This one rule sets new-post defaults, community switches and post-type switches. It fixes "Repository/Material showcase" saving an invisible status (they are now discussions). It also fixes custom categories leaking into discussions. "Ask the community" from an m/software feed now opens a software draft. The submit-time category patch is gone.
-- **Notifications**: notices store their `type`. The inbox groups by it, and the server rejects unknown preference keys. `migrate()` backfills types on old notices and renames the old `sent a message` preference to `message`, non-destructively, for every storage adapter.
+- **Notifications**: notices store their `type`. The inbox groups by it, and the server rejects unknown preference keys. `migrate()` backfills types on old notices and renames the old `sent a message` preference to `message`, non-destructively. `migrate()` runs on every load for all three storage adapters (fixed in checkpoint 5; before that it only ran for Supabase).
 - **One `Avatar`**: the header and profile now use the same colours as the feed. **Shared `Moderation` controls** (mute/block/report, one `reportReasons` list) serve the options dialog and the inbox. Mute conversation no longer combines a changing label with `aria-pressed`.
 - **`theme.ts`**: one implementation for the pre-paint script, the settings select and system changes, guarded against blocked storage. **`client.ts`**: `api()`/`copy()`.
 - **Search**: `useId` ids, `role="group"` suggestion groups, and no dangling `aria-activedescendant` on an empty list.
@@ -152,6 +152,20 @@ Every open item from the first review is done, plus the findings from a second r
 Re-run after the cleanup, all passing: tsc, lint, unit 14/14, build, integration, redesign.mjs in three browsers, axe 0 violations on 14 page/theme combinations, keyboard journey, theme-before-paint and combobox checks.
 
 Still open: drafts saved in localStorage before these fixes can still override the new defaults until published or cleared (dev/testers only). Notifications still have no real read state ("Clear all" deletes).
+
+### Checkpoint 5 — post-deploy review fixes (2026-12-18)
+
+A review of the deployed cleanup found these regressions. All are fixed:
+
+- `migrate()` only ran for Supabase, so local and Vercel Blob data never got notice types or the preference rename. It now runs, idempotently, on every load for all three adapters. It also merges old per-comment thread silences into one per-thread switch.
+- `?sort=__proto__` or `?show=__proto__` crashed the feed request with a 500. Sort and view lookups now use own keys only.
+- Changing post type reset the license, which could also change remake permission, and forgot an ordinary project status. `draftDefaults` now keeps the author's license and status.
+- Switching community turned "Looking for Contributors" between a project and a discussion. `switchCommunity()` keeps the post's kind.
+- Editing old seed discussions showed values that were not the stored ones. `normalizeDraft()` brings status and category into line when the editor opens. A published post keeps its kind on type change.
+
+Same-community "Combine" on match cards was left as is (cross-community only) pending a product decision.
+
+Tests: 18 unit (4 new), plus an integration check for the inherited-name feed parameters. The full suite was re-run and passes.
 
 ## Known limitations and blockers
 

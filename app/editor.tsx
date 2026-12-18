@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { software, blank, asCommunity, draftDefaults, postType, postTypes, topicCategories, projectStatuses, isProjectType, type Item } from "./model";
+import { software, blank, asCommunity, draftDefaults, switchCommunity, normalizeDraft, postType, postTypes, topicCategories, projectStatuses, isProjectType, isTopicType, type Item } from "./model";
 export default function Editor({
   initial,
   sources,
@@ -13,13 +13,14 @@ export default function Editor({
 }) {
   const 
     key = owner + location.pathname + location.search,
-    [b, set] = useState<Item>(() => ({
+    // Saved drafts and old posts may hold a status or category the editor no longer offers.
+    [b, set] = useState<Item>(() => normalizeDraft({
       ...blank,
       ...initial,
       ...JSON.parse(localStorage.getItem(key) || "null"),
     })),
     [preview,P]=useState(false),[busy,B]=useState(false),[progress,U]=useState(0),[saved,S]=useState(true),[msg,X]=useState('')
-const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=postTypes(community).filter(t=>!b.id&&!b.parent||b.topic===!isProjectType(community,t))
+const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=!b.id&&!b.parent?postTypes(community):postTypes(community).filter(t=>b.topic?isTopicType(community,t):isProjectType(community,t))
 
   useEffect(() => {
     try {
@@ -86,8 +87,9 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
 <h1>{b.id?'Edit post':b.extra?'Combine projects':b.parent?'Remake this build':'New post'}</h1>
 <p role="status">{saved?'Draft saved on this device':'Draft storage full. Keep this page open.'}</p>
 <div className="fields">
-<label>Community<select disabled={!!b.id||!!b.parent} value={community} onChange={e=>{const c=asCommunity(e.target.value)??'hardware';set({...b,community:c,...draftDefaults(c,postTypes(c).includes(type)?type:b.topic?'Discussion':'Project')})}}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
-<label>Post type<select value={type} onChange={e=>set({...b,...draftDefaults(community,e.target.value,b)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
+<label>Community<select disabled={!!b.id||!!b.parent} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
+<label>Post type<select value={type} onChange={e=>{const t=e.target.value,d=draftDefaults(community,t,b);// A published post or remake keeps its kind; a shared type name ("Looking for Contributors") stays a discussion
+set({...b,...d,...((b.id||b.parent)&&d.topic!==b.topic?{topic:b.topic,status:t}:{})})}}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
 </div>
       {sources.length > 1 && (
         <p>

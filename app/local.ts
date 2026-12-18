@@ -1,4 +1,5 @@
 import { upgrade } from "./communities";
+import { migrate } from "./model";
 import { DatabaseSync } from "node:sqlite";
 import { scryptSync, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
@@ -14,7 +15,7 @@ function load(): Data {
   if (row) {
     let data = JSON.parse(String(row.data));
     if ((data.version || 0) < 3) save(upgrade(data));
-    return data;
+    return migrate(data);
   }
   let d = upgrade(seed());
   save(d);

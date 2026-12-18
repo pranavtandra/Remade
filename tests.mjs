@@ -4,6 +4,10 @@ import {
   blank,
   coverage,
   draftDefaults,
+  switchCommunity,
+  normalizeDraft,
+  projectStatuses,
+  topicCategories,
   lineage,
   postType,
   threadKey,
@@ -99,10 +103,10 @@ test("Software cannot contribute mass and explicit device conflicts override sem
 });
 
 test("Draft defaults: one rule for new posts, community and post-type switches", () => {
-  assert.deepEqual(draftDefaults("software", "Project"), { topic: false, status: "Abandoned", category: "Developer Tools", license: "Unknown" });
-  assert.deepEqual(draftDefaults("hardware", "Project"), { topic: false, status: "Completed", category: "Home", license: "Attribution" });
+  assert.deepEqual(draftDefaults("software", "Project"), { topic: false, status: projectStatuses.software[0], category: "Developer Tools", license: "Unknown" });
+  assert.deepEqual(draftDefaults("hardware", "Project"), { topic: false, status: projectStatuses.hardware[0], category: "Home", license: "Attribution" });
   // Discussions never get a build category
-  assert.equal(draftDefaults("software", "Discussion").category, "Technical Questions");
+  assert.equal(draftDefaults("software", "Discussion").category, topicCategories.software[0]);
   assert.equal(draftDefaults("hardware", "Question", { category: "Kitchen", topic: false }).category, "Project Ideas");
   // A valid topic category survives a type switch; a project's free-text category survives project→project
   assert.equal(draftDefaults("software", "Poll", { category: "Code Review", topic: true }).category, "Code Review");
@@ -137,4 +141,42 @@ test("Migration types old notices and renames the old message preference", () =>
     { id: "3", user: "b", target: "sent a message", kind: "preference", body: "", ref: "", date: 1 },
   ] });
   assert.deepEqual(d.events.map((e) => e.type ?? e.target), ["upvoted", "remade", "message"]);
+});
+
+test("Switching post type keeps the author's license and ordinary status", () => {
+  const mit = { category: "Developer Tools", topic: false, status: "Work in Progress", license: "MIT" };
+  const adopt = draftDefaults("software", "Open for Adoption", mit);
+  assert.equal(adopt.license, "MIT");
+  assert.equal(adopt.status, "Open for Adoption");
+  const back = draftDefaults("software", "Project", { ...mit, status: "Work in Progress" });
+  assert.equal(back.status, "Work in Progress");
+  assert.equal(draftDefaults("hardware", "Question", { category: "Home", topic: false, status: "Completed", license: "No remakes" }).license, "No remakes");
+});
+
+test("Switching community keeps a project a project and a discussion a discussion", () => {
+  const lfc = switchCommunity({ community: "software", topic: false, status: "Looking for Contributors" }, "hardware");
+  assert.equal(lfc.topic, false);
+  assert.equal(lfc.status, projectStatuses.hardware[0]);
+  const ask = switchCommunity({ community: "hardware", topic: true, status: "Looking for Contributors" }, "software");
+  assert.equal(ask.topic, true);
+  assert.equal(switchCommunity({ community: "hardware", topic: true, status: "Poll" }, "software").status, "Poll");
+});
+
+test("Editing old posts shows and saves valid type fields", () => {
+  const seedTopic = normalizeDraft({ ...blank, community: "hardware", topic: true, status: "Completed", category: "Home" });
+  assert.equal(seedTopic.status, "Discussion");
+  assert.equal(seedTopic.category, topicCategories.hardware[0]);
+  const lfcTopic = { ...blank, community: "software", topic: true, status: "Looking for Contributors", category: "Code Review" };
+  assert.equal(normalizeDraft(lfcTopic), lfcTopic, "valid posts are untouched");
+});
+
+test("Migration is idempotent and merges old per-comment silences into one thread switch", () => {
+  const ev = (id, kind, target) => ({ id, user: "u", target, kind, body: "", ref: "", date: 1 });
+  const d = { me: "", users: [], items: [], events: [ev("1", "silence", "/build/1?comments=1#a"), ev("2", "silence", "/build/1#b"), ev("3", "silence", "/messages/x"), ev("4", "vote", "1"), ev("5", "vote", "2")] };
+  migrate(d);
+  const once = JSON.stringify(d.events);
+  migrate(d);
+  assert.equal(JSON.stringify(d.events), once);
+  assert.deepEqual(d.events.filter((e) => e.kind === "silence").map((e) => e.target), ["/build/1", "/messages/x"]);
+  assert.equal(d.events.filter((e) => e.kind === "vote").length, 2);
 });

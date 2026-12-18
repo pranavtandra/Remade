@@ -22,7 +22,9 @@ export const SORTS={
 } as const
 export type Sort=keyof typeof SORTS
 export const TOOLBAR_SORTS:Sort[]=['Hot','New','Top','Needs help']
-const isSort=(s:string|null):s is Sort=>!!s&&s in SORTS
+// Own keys only: inherited names such as __proto__ or toString must never select a rule.
+const isSort=(s:string|null):s is Sort=>!!s&&Object.hasOwn(SORTS,s)
+const isView=(s:string|null):s is string=>!!s&&Object.hasOwn(VIEWS,s)
 
 /** Content views (the `show` filter). Any other value matches a project status. */
 export const VIEWS:Record<string,(x:Item,c:FeedContext)=>boolean>={
@@ -81,7 +83,7 @@ export function boardData(d:Data,path:string):{items:Item[],events:Data['events'
   for(let x of base.filter(x=>!x.topic))for(let t of tagsFor(x))counts.set(t,1+(counts.get(t)||0))
   const popular=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,6)
 
-  const matchesView=(x:Item)=>!view||(VIEWS[view]?VIEWS[view](x,ctx):view===x.status)
+  const matchesView=(x:Item)=>!view||(isView(view)?VIEWS[view](x,ctx):view===x.status)
   const matchesFields=(x:Item)=>FILTER_FIELDS.every(k=>{const v=p.get(k);return !v||String(x[k]).toLowerCase().includes(v.toLowerCase())})
   const matchesTerm=(x:Item)=>!term||SEARCH_FIELDS.map(k=>x[k]).join(' ').toLowerCase().includes(term)
   const list=base.filter(x=>matchesTerm(x)&&(!tag||tagsFor(x).includes(tag))&&(!days||Date.now()-x.date<=days*86400000)&&matchesView(x)&&(sort!=='Needs help'||needScore(x,ctx)>0)&&matchesFields(x))

@@ -221,6 +221,12 @@ await post(b, event("follow", one));
 assert.equal(await noticesFor(client, one, "followed"), followsBefore + 1, "other notices from the same person still arrive");
 await p.getByRole("button", { name: "Unmute conversation" }).click(); // restore
 await p.getByRole("button", { name: "Mute conversation" }).waitFor();
+// Regression: inherited property names in feed parameters must not crash the server
+for (const q of ["sort=__proto__", "sort=hasOwnProperty", "show=__proto__", "show=constructor"]) {
+  const res = await client.post("/api", { data: { board: "/?" + q } });
+  assert.equal(res.status(), 200, q);
+  assert.ok(Array.isArray((await res.json()).items), q);
+}
 console.log("Regression checks passed");
 await browser.close();
 await b.dispose();

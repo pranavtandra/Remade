@@ -126,6 +126,7 @@ const topicTypes: Record<Community, string[]> = {
 /** Post types offered in the editor. A project type and a topic type may share a name; projects win. */
 export const postTypes = (c: Community) => [...new Set([...projectTypes[c], ...topicTypes[c]])];
 export const isProjectType = (c: Community, type: string) => projectTypes[c].includes(type);
+export const isTopicType = (c: Community, type: string) => topicTypes[c].includes(type);
 /** The post type a draft currently represents. */
 export function postType(x: Pick<Item, "community" | "topic" | "status">) {
   const c = asCommunity(x.community) ?? "hardware";
@@ -133,23 +134,43 @@ export function postType(x: Pick<Item, "community" | "topic" | "status">) {
   return isProjectType(c, x.status) ? x.status : "Project";
 }
 
+const defaultProjectCategory: Record<Community, string> = { software: "Developer Tools", hardware: "Home" };
+const defaultLicense: Record<Community, string> = { software: "Unknown", hardware: "Attribution" };
+
 /**
- * Community-dependent fields for a draft of the given post type. This is the single rule for
- * new-post defaults, community switches and post-type switches. A valid current category is kept.
+ * Fields that follow from a draft's post type. Without `current` (a new draft) every field gets its
+ * community default. With `current` (switching type on an existing draft) the author's own choices are
+ * kept where still valid: license always, category if it fits the new kind, status if it is an
+ * ordinary project status.
  */
-export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic">) {
-  const project = isProjectType(community, type) || !postTypes(community).includes(type);
-  const topic = !project;
-  const keep =
-    current &&
-    current.category &&
-    (topic ? topicCategories[community].includes(current.category) : !current.topic);
-  return {
-    topic,
-    status: topic ? type : type === "Project" || !isProjectType(community, type) ? projectStatuses[community][0] : type,
-    category: keep ? current.category : topic ? topicCategories[community][0] : community === "software" ? "Developer Tools" : "Home",
-    license: community === "software" ? "Unknown" : "Attribution",
-  };
+export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic" | "status" | "license">) {
+  const topic = postTypes(community).includes(type) && !isProjectType(community, type);
+  let status: string;
+  if (topic) status = type;
+  else if (type !== "Project" && isProjectType(community, type)) status = type;
+  else if (current && !current.topic && projectStatuses[community].includes(current.status) && !isProjectType(community, current.status)) status = current.status;
+  else status = projectStatuses[community][0];
+  let category: string;
+  if (current?.category && (topic ? topicCategories[community].includes(current.category) : !current.topic)) category = current.category;
+  else category = topic ? topicCategories[community][0] : defaultProjectCategory[community];
+  return { topic, status, category, license: current ? current.license : defaultLicense[community] };
+}
+
+/** Move a draft to another community, keeping it a project or a discussion and keeping its type when that type exists there. */
+export function switchCommunity(draft: Pick<Item, "community" | "topic" | "status">, community: Community) {
+  const from = asCommunity(draft.community) ?? "hardware", type = postType(draft);
+  const same = postTypes(community).includes(type) && isProjectType(community, type) === isProjectType(from, type);
+  return { community, ...draftDefaults(community, same ? type : draft.topic ? "Discussion" : "Project") };
+}
+
+/** Bring a stored post's type-dependent fields into line with what the editor offers (old seed data, old drafts). */
+export function normalizeDraft<T extends Item>(x: T): T {
+  const c = asCommunity(x.community) ?? "hardware";
+  const typeOk = x.topic ? isTopicType(c, x.status) : projectStatuses[c].includes(x.status);
+  const categoryOk = !x.topic || topicCategories[c].includes(x.category);
+  if (typeOk && categoryOk) return x;
+  const fixed = draftDefaults(c, x.topic ? (typeOk ? x.status : "Discussion") : "Project", x);
+  return { ...x, status: typeOk ? x.status : fixed.status, category: categoryOk ? x.category : fixed.category };
 }
 
 /** Reasons offered when reporting a post, comment or member. Shared by every report form. */
@@ -475,10 +496,19 @@ export function match(a: Item, b: Item) {
 }
 export function migrate(d: Data) {
   d.items = d.items.map((x) => ({ ...blank, ...x }));
-  // Non-destructive backfill for data saved before notices carried a type.
-  for (const e of d.events) {
+  // Idempotent backfill for data saved before notices carried a type and before per-thread silences.
+  // Runs on every load, so it must stay cheap and must never drop meaningful data.
+  const seen = new Set<string>();
+  d.events = d.events.filter((e) => {
     if (e.kind === "notice" && !e.type) e.type = legacyNoticeType(e.body);
     if (e.kind === "preference" && e.target === "sent a message") e.target = "message";
-  }
+    if (e.kind === "silence") e.target = threadKey(e.target);
+    if (e.kind !== "silence" && e.kind !== "preference") return true;
+    // Two old entries can normalise to the same switch; keep one so toggling still works.
+    const key = e.kind + "\u0000" + e.user + "\u0000" + e.target;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   return d;
 }
