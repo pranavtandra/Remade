@@ -1,3 +1,4 @@
+import { hosted } from "../hosted";
 import { analyze } from "../analysis";
 import { repository } from "../github";
 import { parents, allowed, software } from "../model";
@@ -28,10 +29,13 @@ export async function POST(req: Request) {
   function fail(error: string) {
     return Response.json({ error }, { status: 400 });
   }
+  const useBlob =
+    !!process.env.BLOB_READ_WRITE_TOKEN && !process.env.REMADE_MODE;
   let state;
   try {
     if (process.env.REMADE_MODE === "supabase")
       state = await cloud(c, token, p);
+    else if (useBlob) state = await hosted(c, token, p);
     else {
       if (
         process.env.VERCEL ||
@@ -58,7 +62,9 @@ export async function POST(req: Request) {
       let fresh =
         process.env.REMADE_MODE === "supabase"
           ? await cloud(c, token, {})
-          : (await import("../local")).local(c, token, {});
+          : useBlob
+            ? await hosted(c, token, {})
+            : (await import("../local")).local(c, token, {});
       let latest = fresh.d.items.find((i) => i.id === x.id);
       if (!latest || JSON.stringify(latest) !== JSON.stringify(x))
         return fail("Project changed. Retry analysis.");
@@ -392,7 +398,10 @@ export async function POST(req: Request) {
           );
       }
     }
-    if (!(await save(d))) return fail("Another update arrived. Try again.");
+    if (!(await save(d)))
+      return fail(
+        "Could not save. Retry after reloading or reduce photo size.",
+      );
   }
   return Response.json({
     ...d,

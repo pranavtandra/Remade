@@ -47,3 +47,7 @@ Run `npm test`, `npx tsc --noEmit`, `npm run lint` (targeted Biome rules) and `n
 ## Limitations
 
 This is a local hackathon prototype. The hosted adapter needs live verification, token refresh, rate limiting, upload hardening, normalized storage, authorization review and load testing before public use. Public feed data and inline images are fetched together. There is no Supabase Storage, Realtime, database vector index, OAuth, private GitHub import, password recovery or automated moderation. Drafts live in browser storage. Hardware metadata is grouped per build. Task interest, activity histories, contribution counts, profile fields and impact metrics are simplified. Licenses and physical implementation claims require human verification. Public deployment needs additional work on storage, auditing and access controls.
+
+## Vercel demo storage
+
+The Git-linked Vercel demo uses a private Blob store with BLOB_READ_WRITE_TOKEN set by the project integration and REMADE_MODE unset. Preview and production use different objects. This adapter seeds only fictional content and stores scrypt password hashes and session digests separately from the returned application data. Updates use conditional writes. Use test credentials. The shared demo has a 3.8 MB serialized state cap including uploads, so keep images small. For a larger community use a normalized database and separate media storage. Local SQLite remains the default without a blob token.

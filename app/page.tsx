@@ -77,9 +77,11 @@ export default function Page() {
         }),
         d = await res.json();
       if (d.error) {
+        E(d.error);
         alert(d.error);
         return;
       }
+      E("");
       set(d);
       return d;
     } catch {
@@ -90,7 +92,9 @@ export default function Page() {
     document.body.classList.toggle("dark", !!localStorage.dark);
     void request();
     if (location.pathname.startsWith("/messages")) {
-      let t = setInterval(() => request(), 2000);
+      let t = setInterval(() => {
+        if (!document.hidden) void request();
+      }, 8000);
       return () => clearInterval(t);
     }
   }, []);
@@ -549,7 +553,7 @@ export default function Page() {
           <h1>{reg ? "Join Remade" : "Sign in"}</h1>
           <p>
             {demo
-              ? "Local demo · fictional community. Use test credentials."
+              ? "Demo · fictional community. Use test credentials."
               : "Sign in with your email."}
           </p>
           {demo && (
@@ -1899,7 +1903,7 @@ export default function Page() {
               >
                 Toggle theme
               </button>
-              {demo ? "Local demo · fictional data" : ""}
+              {demo ? "Demo · fictional data" : ""}
             </div>
           )}
         </nav>
