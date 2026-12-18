@@ -100,6 +100,69 @@ export const blank: Item = {
   license: "Attribution",
   purchased: "",
 };
+export type Community = "software" | "hardware";
+export const asCommunity = (v: string | null | undefined): Community | undefined =>
+  v === "software" || v === "hardware" ? v : undefined;
+
+/** Discussion categories per community. The first is the default. */
+export const topicCategories: Record<Community, string[]> = {
+  software: ["Technical Questions", "Project Ideas", "Abandoned Projects", "Looking for Contributors", "Code Review", "Debugging Help", "Open Source", "Project Adoption", "Hardware Integration"],
+  hardware: ["Project Ideas", "What Can I Make?", "Material Identification", "Repair Help", "Electronics", "Robotics", "Design Feedback", "Component Sourcing", "Software Integration"],
+};
+/** Project statuses per community. The first is the default for a new project. */
+export const projectStatuses: Record<Community, string[]> = {
+  software: ["Abandoned", "Open for Adoption", "Looking for Contributors", "Work in Progress", "Seeking Maintainer", "Revived", "Completed", "Archived"],
+  hardware: ["Completed", "Work in progress", "Prototype", "Need help"],
+};
+/** Post types that publish a project. A type other than "Project" is also the project's status. */
+const projectTypes: Record<Community, string[]> = {
+  software: ["Project", "Open for Adoption", "Looking for Contributors"],
+  hardware: ["Project"],
+};
+const topicTypes: Record<Community, string[]> = {
+  software: ["Discussion", "Question", "Looking for Contributors", "Project idea", "Collaboration request", "Help request", "Poll", "Progress update", "Project showcase", "Repository showcase"],
+  hardware: ["Discussion", "Question", "Looking for Contributors", "Project idea", "Collaboration request", "Help request", "Poll", "Progress update", "Project showcase", "What can I make?", "Repair assistance", "Material showcase"],
+};
+/** Post types offered in the editor. A project type and a topic type may share a name; projects win. */
+export const postTypes = (c: Community) => [...new Set([...projectTypes[c], ...topicTypes[c]])];
+export const isProjectType = (c: Community, type: string) => projectTypes[c].includes(type);
+/** The post type a draft currently represents. */
+export function postType(x: Pick<Item, "community" | "topic" | "status">) {
+  const c = asCommunity(x.community) ?? "hardware";
+  if (x.topic) return x.status;
+  return isProjectType(c, x.status) ? x.status : "Project";
+}
+
+/**
+ * Community-dependent fields for a draft of the given post type. This is the single rule for
+ * new-post defaults, community switches and post-type switches. A valid current category is kept.
+ */
+export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic">) {
+  const project = isProjectType(community, type) || !postTypes(community).includes(type);
+  const topic = !project;
+  const keep =
+    current &&
+    current.category &&
+    (topic ? topicCategories[community].includes(current.category) : !current.topic);
+  return {
+    topic,
+    status: topic ? type : type === "Project" || !isProjectType(community, type) ? projectStatuses[community][0] : type,
+    category: keep ? current.category : topic ? topicCategories[community][0] : community === "software" ? "Developer Tools" : "Home",
+    license: community === "software" ? "Unknown" : "Attribution",
+  };
+}
+
+/** Reasons offered when reporting a post, comment or member. Shared by every report form. */
+export const reportReasons = ['Spam','Harassment','Scam or impersonation','Unsafe advice','Misattribution','Other'] as const
+/** Notification categories. A notice stores its key in `type`; a `preference` event with that key as target turns the category off. */
+export const noticeTypes = {upvoted:'Upvotes',commented:'Comments on your posts',replied:'Replies to you',mentioned:'Mentions',message:'Messages',followed:'New followers',remade:'Remakes and combinations',adoption:'Adoption requests',accepted:'Accepted answers',interest:'Task interest'} as const
+export const isNoticeType = (v: string): v is NoticeType => Object.hasOwn(noticeTypes, v)
+/** Best-effort type for notices stored before `type` existed, from their wording. */
+function legacyNoticeType(body: string): NoticeType | undefined {
+  const rules: [RegExp, NoticeType][] = [[/^upvoted /,'upvoted'],[/^commented on /,'commented'],[/^replied to you/,'replied'],[/^mentioned you/,'mentioned'],[/^sent a message/,'message'],[/^followed you/,'followed'],[/^(remade|combined) /,'remade'],[/adoption/,'adoption'],[/^accepted your answer/,'accepted'],[/^is interested in /,'interest']]
+  return rules.find(([r]) => r.test(body))?.[1]
+}
+export type NoticeType = keyof typeof noticeTypes
 export type EventRow = {
   id: string;
   user: string;
@@ -108,8 +171,21 @@ export type EventRow = {
   body: string;
   ref: string;
   date: number;
+  /** Notification category, on `notice` events only. */
+  type?: NoticeType;
 };
-export type Data = {
+/** Per-project engagement counts computed on the server for the feed. */
+export type Metrics = { votes: number; replies: number; remakes: number };
+/** Lightweight project summary used for lineage, sidebars and remake panels on feed pages. */
+export type IndexItem = Pick<Item, "id" | "title" | "user" | "parent" | "extra" | "community" | "status" | "license" | "permission" | "repo" | "original" | "photos" | "topic">;
+export type BoardMeta = {
+  metrics: Record<string, Metrics>;
+  total: number;
+  index: IndexItem[];
+  popular: [string, number][];
+  makers: string[];
+};
+export type Data = {board?:BoardMeta;
   version?: number;
   demo?: boolean;
   vision?: boolean;
@@ -224,11 +300,58 @@ export function remaining(quantity: number, uses: EventRow[]) {
   );
 }
 
-export const parents = (x: Item) =>
+export const parents = (x: Pick<Item, "parent" | "extra">) =>
   [x.parent, ...split(x.extra)].filter(Boolean);
-export const software = (x: Item) => x.community === "software";
-export const allowed = (x: Item) =>
+export const software = (x: Pick<Item, "community">) => x.community === "software";
+export const allowed = (x: Pick<Item, "topic" | "license" | "permission">) =>
   !x.topic && x.license !== "No remakes" && x.permission === "Allowed";
+/** Non-empty trimmed lines, e.g. tasks, steps or poll options. */
+export const lines = (s: string) => s.split("\n").map((t) => t.trim()).filter(Boolean);
+
+/** Canonical URLs, shared by every view. */
+export const link = (x: Pick<Item, "topic" | "id">) => (x.topic ? "/workshop/" : "/build/") + x.id;
+/** Key used to silence one conversation. Notices about a message carry it as their ref. */
+export const conversationRef = (user: string) => "/messages/" + user;
+/** The thread a notice link belongs to (its path without query or hash), used for per-thread muting. */
+export const threadKey = (ref: string) => ref.split(/[?#]/)[0];
+export const messageHref = (user: string, ref = "", proposal = false) =>
+  conversationRef(user) + (ref ? "?ref=" + ref + (proposal ? "&proposal=yes" : "") : "");
+
+/** Sources, direct remakes and sibling iterations of a project. */
+export function lineage<T extends Pick<Item, "id" | "parent" | "extra">>(x: Pick<Item, "id" | "parent" | "extra">, items: T[]) {
+  const up = parents(x);
+  const sources = items.filter((y) => up.includes(y.id));
+  const remakes = items.filter((y) => parents(y).includes(x.id));
+  const related = items.filter(
+    (y) => y.id !== x.id && !remakes.includes(y) && !sources.includes(y) && parents(y).some((k) => up.includes(k)),
+  );
+  return { sources, remakes, related };
+}
+
+/** Best match suggestions for a project, within or across communities. Excludes direct lineage. */
+export function rankMatches(x: Item, builds: Item[], cross: boolean, limit = 3) {
+  return builds
+    .filter((y) => y.id !== x.id && (x.community !== y.community) === cross && !parents(y).includes(x.id) && !parents(x).includes(y.id))
+    .map((y) => ({ y, m: match(x, y) }))
+    .filter(({ m }) => m.value > 0 && (!cross || m.shared.length > 0 || m.have.length > 0))
+    .sort((p, q) => q.m.value - p.m.value)
+    .slice(0, limit);
+}
+export type Ranked = ReturnType<typeof rankMatches>[number];
+
+/** Index events once per render so views can count and look them up cheaply. */
+export function tally(events: EventRow[]) {
+  const groups = new Map<string, EventRow[]>();
+  for (const e of events) {
+    const key = e.kind + "\u0000" + e.target;
+    const list = groups.get(key);
+    if (list) list.push(e);
+    else groups.set(key, [e]);
+  }
+  const by = (kind: string, target: string) => groups.get(kind + "\u0000" + target) || [];
+  return { by, count: (kind: string, target: string) => by(kind, target).length };
+}
+export type Tally = ReturnType<typeof tally>;
 export function validParent(items: Item[], id: string, parent: string) {
   const path = new Set([id]),
     done = new Set<string>();
@@ -352,5 +475,10 @@ export function match(a: Item, b: Item) {
 }
 export function migrate(d: Data) {
   d.items = d.items.map((x) => ({ ...blank, ...x }));
+  // Non-destructive backfill for data saved before notices carried a type.
+  for (const e of d.events) {
+    if (e.kind === "notice" && !e.type) e.type = legacyNoticeType(e.body);
+    if (e.kind === "preference" && e.target === "sent a message") e.target = "message";
+  }
   return d;
 }

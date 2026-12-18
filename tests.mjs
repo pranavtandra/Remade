@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import {
   blank,
   coverage,
+  draftDefaults,
+  lineage,
+  postType,
+  threadKey,
   impact,
   remaining,
   score,
@@ -92,4 +96,45 @@ test("Software cannot contribute mass and explicit device conflicts override sem
   assert.ok(
     match(app, { ...fan, specs: "Android, Camera, 8 GB RAM" }).value > 0,
   );
+});
+
+test("Draft defaults: one rule for new posts, community and post-type switches", () => {
+  assert.deepEqual(draftDefaults("software", "Project"), { topic: false, status: "Abandoned", category: "Developer Tools", license: "Unknown" });
+  assert.deepEqual(draftDefaults("hardware", "Project"), { topic: false, status: "Completed", category: "Home", license: "Attribution" });
+  // Discussions never get a build category
+  assert.equal(draftDefaults("software", "Discussion").category, "Technical Questions");
+  assert.equal(draftDefaults("hardware", "Question", { category: "Kitchen", topic: false }).category, "Project Ideas");
+  // A valid topic category survives a type switch; a project's free-text category survives project→project
+  assert.equal(draftDefaults("software", "Poll", { category: "Code Review", topic: true }).category, "Code Review");
+  assert.equal(draftDefaults("hardware", "Project", { category: "Kitchen", topic: false }).category, "Kitchen");
+  // Showcases are discussions whose status is their type, so the editor can show them
+  const showcase = draftDefaults("software", "Repository showcase");
+  assert.equal(showcase.topic, true);
+  assert.equal(postType({ community: "software", ...showcase }), "Repository showcase");
+  // Project types that double as statuses
+  assert.equal(postType({ community: "software", ...draftDefaults("software", "Open for Adoption") }), "Open for Adoption");
+});
+
+test("Lineage splits sources, remakes and siblings", () => {
+  const n = (id, parent = "", extra = "") => ({ id, parent, extra });
+  const items = [n("a"), n("b", "a"), n("c", "a"), n("d", "b"), n("e", "x", "a")];
+  const { sources, remakes, related } = lineage(items[1], items);
+  assert.deepEqual(sources.map((x) => x.id), ["a"]);
+  assert.deepEqual(remakes.map((x) => x.id), ["d"]);
+  assert.deepEqual(related.map((x) => x.id), ["c", "e"]);
+});
+
+test("Thread keys ignore query and hash", () => {
+  assert.equal(threadKey("/build/1?comments=1#abc"), "/build/1");
+  assert.equal(threadKey("/build/1#abc"), "/build/1");
+  assert.equal(threadKey("/messages/sam"), "/messages/sam");
+});
+
+test("Migration types old notices and renames the old message preference", () => {
+  const d = migrate({ me: "", users: [], items: [], events: [
+    { id: "1", user: "a", target: "b", kind: "notice", body: "upvoted Lamp", ref: "/build/1", date: 1 },
+    { id: "2", user: "a", target: "b", kind: "notice", body: "combined Lamp", ref: "/build/1", date: 1 },
+    { id: "3", user: "b", target: "sent a message", kind: "preference", body: "", ref: "", date: 1 },
+  ] });
+  assert.deepEqual(d.events.map((e) => e.type ?? e.target), ["upvoted", "remade", "message"]);
 });

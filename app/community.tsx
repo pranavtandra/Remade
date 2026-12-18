@@ -1,4 +1,5 @@
-import { Code2, Cpu, Combine, MessageSquare, Users, X } from "lucide-react";
+import {Thumbnail} from "./art"
+import { Code2, Cpu, } from "lucide-react";
 import { useState } from "react";
 import {
   type Item,
@@ -16,104 +17,7 @@ export function Badge({ x }: { x: Item }) {
     </a>
   );
 }
-export function Preview({ x }: { x: Item }) {
-  if (software(x))
-    return (
-      <div className="preview software">
-        <div className="repoWindow">
-          <div>
-            <i />
-            <i />
-            <i />
-          </div>
-          <Code2 />
-          <strong>{x.stack.split(",")[0] || x.category}</strong>
-          <small>
-            {x.license} · {x.tasks.split("\n").filter(Boolean).length} tasks
-          </small>
-        </div>
-      </div>
-    );
-  return (
-    <div className={"preview " + x.community}>
-      {x.extra ? <Combine /> : software(x) ? <Code2 /> : <Cpu />}
-      <span>
-        {software(x) ? x.stack.split(",")[0] : x.hardware || x.category}
-      </span>
-    </div>
-  );
-}
-export function Chooser({
-  community,
-  close,
-  auth,
-}: {
-  community: string;
-  close: () => void;
-  auth: (s: string) => string;
-}) {
-  return (
-    <div className="shade" onClick={close}>
-      <section
-        aria-modal="true"
-        role="dialog"
-        className="panel narrow"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button aria-label="Close" style={{ float: "right" }} onClick={close}>
-          <X />
-        </button>
-        <h2>What would you like to share?</h2>
-        {["software", "hardware", "discussion", "collaboration"]
-          .sort((a, b) => Number(b === community) - Number(a === community))
-          .map((k, i) => (
-            <a
-              key={k}
-              className={"choice " + (community === k ? "active" : "")}
-              href={auth(
-                i < 2
-                  ? "/create/" + k
-                  : "/workshop/create?community=" +
-                      (community || "hardware") +
-                      "&type=" +
-                      k,
-              )}
-            >
-              {k === "software" ? (
-                <Code2 />
-              ) : k === "hardware" ? (
-                <Cpu />
-              ) : i === 2 ? (
-                <MessageSquare />
-              ) : (
-                <Users />
-              )}
-              <div>
-                <b>
-                  {k === "software"
-                    ? "Software Project"
-                    : k === "hardware"
-                      ? "Hardware Project"
-                      : i === 2
-                        ? "Discussion"
-                        : "Collaboration Request"}
-                </b>
-                <p>
-                  {k === "software"
-                    ? "Share abandoned code, an unfinished app or a project seeking developers."
-                    : k === "hardware"
-                      ? "Share a build made with recovered devices or materials."
-                      : i === 2
-                        ? "Ask a question or share an idea."
-                        : "Find people with the skills or resources to build with you."}
-                </p>
-              </div>
-            </a>
-          ))}
-      </section>
-    </div>
-  );
-}
+export function Preview({x}:{x:Item}){return <div className="preview"><Thumbnail x={x}/></div>}
 export function Explanation({ a, b }: { a: Item; b: Item }) {
   let m = match(a, b);
   return (

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { software, blank, type Item } from "./model";
+import { software, blank, asCommunity, draftDefaults, postType, postTypes, topicCategories, projectStatuses, isProjectType, type Item } from "./model";
 export default function Editor({
   initial,
   sources,
@@ -11,19 +11,21 @@ export default function Editor({
   save: (b: Item) => Promise<boolean>;
   owner: string;
 }) {
-  const sw = software(initial),
+  const 
     key = owner + location.pathname + location.search,
     [b, set] = useState<Item>(() => ({
       ...blank,
       ...initial,
       ...JSON.parse(localStorage.getItem(key) || "null"),
     })),
-    [step, next] = useState(0);
+    [preview,P]=useState(false),[busy,B]=useState(false),[progress,U]=useState(0),[saved,S]=useState(true),[msg,X]=useState('')
+const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=postTypes(community).filter(t=>!b.id&&!b.parent||b.topic===!isProjectType(community,t))
+
   useEffect(() => {
     try {
-      localStorage.setItem(key, JSON.stringify(b));
+      localStorage.setItem(key, JSON.stringify(b));S(true)
     } catch {
-      alert("Draft storage full. Remove a photo.");
+      S(false)
     }
   }, [b, key]);
   function field(
@@ -43,14 +45,6 @@ export default function Editor({
         set({
           ...b,
           [k]: e.target.value,
-          ...(k === "community"
-            ? {
-                category:
-                  e.target.value === "software"
-                    ? "Technical Questions"
-                    : "Project Ideas",
-              }
-            : {}),
         }),
     };
     return (
@@ -80,83 +74,27 @@ export default function Editor({
       </label>
     );
   }
-  let pages = sw
-    ? [
-        "Repository",
-        "Technical information",
-        "Project history",
-        "Collaboration",
-        "Reuse",
-        "Preview",
-      ]
-    : [
-        "Basics",
-        "Photos",
-        "Materials",
-        "Instructions",
-        "Collaboration",
-        "Review",
-      ];
-  return (
-    <form
-      className="panel narrow"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (sw && !b.topic && step === 4 && b.reuse.trim().length < 20)
-          return alert("Describe reuse in at least 20 characters.");
-        if (
-          b.topic &&
-          b.status === "Poll" &&
-          new Set(
-            b.tasks
-              .split("\n")
-              .map((t) => t.trim())
-              .filter(Boolean),
-          ).size < 2
-        )
-          return alert("Enter at least two different options.");
-        if (step < 5 && !b.topic) next(step + 1);
-        else if (
-          await save(
-            b.topic
-              ? {
-                  ...b,
-                  category: ["Home", "Developer Tools"].includes(b.category)
-                    ? b.community === "software"
-                      ? "Technical Questions"
-                      : "Project Ideas"
-                    : b.category,
-                }
-              : b,
-          )
-        )
-          localStorage.removeItem(key);
-      }}
-    >
-      <h1>
-        {b.topic
-          ? "New discussion"
-          : b.id
-            ? "Edit build"
-            : b.parent
-              ? "Remake this build"
-              : sw
-                ? "Share software"
-                : "Create build"}
-      </h1>
-      {!b.topic && (
-        <p>
-          {step + 1} / 6 · {pages[step]} · Draft saved locally
-        </p>
-      )}
-      <b>m/{b.community}</b>
+
+return <form className="panel narrow editor" onSubmit={async e=>{
+e.preventDefault()
+if(busy)return
+if(!b.topic&&sw&&b.reuse.trim().length<20)return X("Describe reuse in at least 20 characters.")
+if(b.topic&&b.status==="Poll"&&new Set(b.tasks.split("\n").map(x=>x.trim()).filter(Boolean)).size<2)return X("Add two distinct poll options.")
+B(true);X('')
+try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your draft is saved on this device; fix the issue above and try again.')}finally{B(false)}
+}}>
+<h1>{b.id?'Edit post':b.extra?'Combine projects':b.parent?'Remake this build':'New post'}</h1>
+<p role="status">{saved?'Draft saved on this device':'Draft storage full. Keep this page open.'}</p>
+<div className="fields">
+<label>Community<select disabled={!!b.id||!!b.parent} value={community} onChange={e=>{const c=asCommunity(e.target.value)??'hardware';set({...b,community:c,...draftDefaults(c,postTypes(c).includes(type)?type:b.topic?'Discussion':'Project')})}}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
+<label>Post type<select value={type} onChange={e=>set({...b,...draftDefaults(community,e.target.value,b)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
+</div>
       {sources.length > 1 && (
         <p>
           Combining {sources.map((x) => x.title + " by @" + x.user).join(" + ")}
         </p>
       )}
-      {step === 0 && sw && !b.topic && (
-        <section>
+{sw&&!b.topic&&<details><summary>Import from GitHub</summary>        <section>
           {field("repo", "Public GitHub repository URL (optional)")}
           <details>
             <summary>Connect GitHub for this import</summary>
@@ -191,14 +129,14 @@ export default function Editor({
                   }),
                 });
                 let result = await r.json();
-                if (result.error) return alert(result.error);
+                if (result.error) return X(result.error);
                 set({ ...b, ...result.project });
-                alert(
+                X(
                   "Imported public metadata" +
                     (result.account ? " as " + result.account : ""),
                 );
               } catch {
-                alert("Import failed. Document manually.");
+                X("Import failed. Document manually.");
               }
             }}
           >
@@ -206,174 +144,24 @@ export default function Editor({
           </button>
           {field("demoUrl", "Live demo (HTTPS)")}
         </section>
-      )}
-      {step === 0 && b.topic && (
-        <>
-          {field("community", "Community", ["software", "hardware"])}
-          {field("status", "Post type", [
-            "Discussion",
-            "Question",
-            "Help request",
-            "Collaboration request",
-            "Project showcase",
-            "Poll",
-            "Progress update",
-          ])}
-          {b.status === "Poll" &&
-            field("tasks", "Options, one per line", undefined, true)}
-        </>
-      )}
-      {step === 0 && (
-        <>
+</details>}
           {field("title", "Title", undefined, true)}
           {field("summary", "Description", undefined, true)}
-          {field(
-            "category",
-            "Category",
-            b.topic
-              ? b.community === "software"
-                ? [
-                    "Technical Questions",
-                    "Project Ideas",
-                    "Abandoned Projects",
-                    "Looking for Contributors",
-                    "Code Review",
-                    "Debugging Help",
-                    "Open Source",
-                    "Project Adoption",
-                    "Hardware Integration",
-                  ]
-                : [
-                    "Project Ideas",
-                    "What Can I Make?",
-                    "Material Identification",
-                    "Repair Help",
-                    "Electronics",
-                    "Robotics",
-                    "Design Feedback",
-                    "Component Sourcing",
-                    "Software Integration",
-                  ]
-              : undefined,
-          )}
-          {b.parent &&
-            !b.extra &&
-            field("relationship", "Relationship", [
-              "Remade from",
-              "Inspired by",
-              "Adapted for",
-              "Extended by",
-            ])}
-          {(b.topic || step === 0) &&
-            field("cross", "Share in both communities", ["No", "Yes"])}
-          {sw && !b.topic && (
-            <>
-              {field("status", "Status", [
-                "Abandoned",
-                "Open for Adoption",
-                "Looking for Contributors",
-                "Work in Progress",
-                "Seeking Maintainer",
-                "Revived",
-                "Completed",
-                "Archived",
-              ])}
-              {field("completion", "Creator estimate (% complete)")}
-              {field("level", "Difficulty", [
-                "Beginner",
-                "Intermediate",
-                "Advanced",
-              ])}
-              {b.parent && field("change", "What changed?", undefined, true)}
-            </>
-          )}
-          {!b.topic && !sw && (
-            <>
-              {field("level", "Difficulty", [
-                "Beginner",
-                "Intermediate",
-                "Advanced",
-              ])}
-              {field("hours", "Hours")}
-              {field("cost", "Additional cost ($)")}
-              {field("status", "Status", [
-                "Completed",
-                "Work in progress",
-                "Prototype",
-                "Need help",
-              ])}
-              {b.parent &&
-                field(
-                  "change",
-                  "What inspired you? What did you change or improve?",
-                  undefined,
-                  true,
-                )}
-            </>
-          )}
-        </>
-      )}
-      {sw && !b.topic && step === 1 && (
-        <>
-          {field(
-            "stack",
-            "Languages, frameworks, libraries, databases and APIs",
-          )}
-          {field("specs", "Architecture")}
-          {field(
-            "requirements",
-            "Minimum system requirements, comma separated",
-          )}
-          {field("hardware", "Compatible hardware")}
-          {field("steps", "Installation instructions")}
-          {field("readme", "README")}
-        </>
-      )}
-      {sw && !b.topic && step === 2 && (
-        <>
-          {field(
-            "history",
-            "Where I left off · motivation, working features, unfinished work and why I stopped",
-            undefined,
-            true,
-          )}
-          {field("notes", "Challenges and what I would change")}
-        </>
-      )}
-      {sw && !b.topic && step === 3 && (
-        <>
-          {field("skills", "Required skills and availability for questions")}
-          {field("tasks", "How you can help · one task per line")}
-          {field("license", "License", undefined, true)}
-          {field(
-            "permission",
-            "Continuation permission under applicable license",
-            ["Allowed", "Ask first"],
-          )}
-        </>
-      )}
-      {sw &&
-        !b.topic &&
-        step === 4 &&
-        field(
-          "reuse",
-          "Reusable work, potential device integrations and resources saved (20+ characters)",
-          undefined,
-          true,
-        )}
-      {((step === 1 && !sw) || (step === 0 && (sw || b.topic))) && (
-        <>
+{field(sw?'stack':'materials',sw?'Tags and technologies, comma separated':b.topic?'Tags, comma separated':'Recovered materials, separated by commas',undefined,!sw&&!b.topic)}
+{b.status==='Poll'&&field('tasks','Options, one per line',undefined,true)}
+{b.parent&&field('change','What inspired your changes?',undefined,true)}
+<details><summary>Attach images {b.photos.length>0&&'('+b.photos.length+')'}</summary>
           Choose up to six images. First image is the cover or after photo.
           Second image is the before photo.
           <input
-            type="file"
+            aria-label="Photos" type="file"
             multiple
             accept="image/jpeg,image/png,image/webp"
             onChange={async (e) => {
-              let photos = [...b.photos];
+              U(1);let photos = [...b.photos];
               for (let file of Array.from(e.target.files || [])) {
                 if (file.size > 12000000 || photos.length >= 6)
-                  return alert("Maximum 12 MB per image and six images.");
+                  {U(0);return X("Maximum 12 MB per image and six images.")}
                 try {
                   let im = await createImageBitmap(file),
                     canvas = document.createElement("canvas"),
@@ -383,17 +171,18 @@ export default function Editor({
                   canvas
                     .getContext("2d")!
                     .drawImage(im, 0, 0, canvas.width, canvas.height);
-                  photos.push(canvas.toDataURL("image/jpeg", 0.78));
+                  U(Math.round(100*(photos.length-b.photos.length+1)/(e.target.files?.length||1)));photos.push(canvas.toDataURL("image/jpeg", 0.78));
                 } catch {
-                  alert("Unreadable image");
+                  X("Unreadable image");
                 }
               }
-              set({ ...b, photos });
+              set(old=>({...old,photos}));U(0)
             }}
           />
           {b.photos.map((p, i) => (
             <div key={i}>
-              <img width="150" src={p} alt="Preview" />
+{i>0&&<button type="button" onClick={()=>{let photos=[...b.photos];[photos[i-1],photos[i]]=[photos[i],photos[i-1]];set({...b,photos})}}>Move earlier</button>}
+<img width="150" src={p} alt="Preview" />
               <button
                 type="button"
                 onClick={() =>
@@ -415,53 +204,82 @@ export default function Editor({
               </button>
             </div>
           ))}
-        </>
-      )}
-      {!sw && step === 2 && (
-        <>
-          {field(
-            "materials",
-            "Recovered materials, separated by commas",
-            undefined,
-            true,
-          )}
-          {field("source", "Source and condition", undefined, true)}
+{progress>0&&<progress value={progress} max="100"/>}</details>
+{!b.topic&&(sw?<>{field("reuse","Reusable work and resources saved (20+ characters)",undefined,true)}</>:<><h3>Device or materials</h3>          {field("source", "Source and condition", undefined, true)}
           {field("original", "Original purpose", undefined, true)}
           {field("use", "New purpose", undefined, true)}
-          {field("kg", "Total recovered weight in kg (leave blank if unknown)")}
-          {field("basis", "Weight basis", ["Estimated", "Measured"])}
-          {field("purchased", "Purchased supplies")}
-          {field("disposal", "Reason for disposal")}
-          {field("devices", "Repurposed device count")}
-          {field("hardware", "Device type, manufacturer and model")}
+</>)}
+<details><summary>Post details and visibility</summary>          {field(
+            "category",
+            "Category",
+            b.topic ? topicCategories[community] : undefined,
+          )}
+          {b.parent &&
+            !b.extra &&
+            field("relationship", "Relationship", [
+              "Remade from",
+              "Inspired by",
+              "Adapted for",
+              "Extended by",
+            ])}
+{field('cross','Share in both communities',['No','Yes'])}
+{!b.topic&&(sw?<>              {field("status", "Status", projectStatuses.software)}
+              {field("completion", "Creator estimate (% complete)")}
+              {field("level", "Difficulty", [
+                "Beginner",
+                "Intermediate",
+                "Advanced",
+              ])}
+</>:<>              {field("level", "Difficulty", [
+                "Beginner",
+                "Intermediate",
+                "Advanced",
+              ])}
+              {field("hours", "Hours")}
+              {field("cost", "Additional cost ($)")}
+              {field("status", "Status", projectStatuses.hardware)}
+</>)}</details>
+{!b.topic&&<><details><summary>Technical details and instructions</summary>{sw?<>          {field("specs", "Architecture")}
+          {field(
+            "requirements",
+            "Minimum system requirements, comma separated",
+          )}
+          {field("hardware", "Compatible hardware")}
+          {field("steps", "Installation instructions")}
+          {field("readme", "README")}
+</>:<>          {field("hardware", "Device type, manufacturer and model")}
           {field(
             "specs",
             "Processor, RAM, storage, OS, microcontroller, sensors and protocols",
           )}
           {field("requirements", "Required software and firmware")}
           {field("repo", "GitHub URL")}
-        </>
-      )}
-      {!sw && step === 3 && (
-        <>
           {field("tools", "Tools")}
           {field("steps", "Instructions and safety notes, one step per line")}
-          {field("notes", "Challenges, lessons and next steps")}
-        </>
-      )}
-      {!sw && step === 4 && (
-        <>
-          {field("license", "Reuse preference", [
+</>}</details>
+<details><summary>Project history and challenges</summary>{field('history','Where I left off')}{field('notes','Challenges and next steps')}</details>
+<details><summary>Collaboration and licensing</summary>{sw?<>          {field("skills", "Required skills and availability for questions")}
+          {field("tasks", "How you can help · one task per line")}
+          {field("license", "License", undefined, true)}
+          {field(
+            "permission",
+            "Continuation permission under applicable license",
+            ["Allowed", "Ask first"],
+          )}
+</>:<>          {field("license", "Reuse preference", [
             "Attribution",
             "Open to collaboration",
             "Feedback wanted",
             "No remakes",
           ])}
-        </>
-      )}
-      {step === 5 && (
-        <>
-          <img width="100%" src={b.photos[0]} alt="" />
+</>}</details>
+{!sw&&<details><summary>Environmental impact and cost of materials</summary>          {field("kg", "Total recovered weight in kg (leave blank if unknown)")}
+          {field("basis", "Weight basis", ["Estimated", "Measured"])}
+          {field("purchased", "Purchased supplies")}
+          {field("disposal", "Reason for disposal")}
+          {field("devices", "Repurposed device count")}
+</details>}</>}
+{preview&&<section className="previewPanel">          <img width="100%" src={b.photos[0]} alt="" />
           <h2>{b.title}</h2>
           <p>{b.summary}</p>
           {sw ? (
@@ -477,6 +295,7 @@ export default function Editor({
               {b.materials} · {b.source} · {b.original} → {b.use}
             </>
           )}
+<p>{b.steps}</p></section>}
           {b.extra && (
             <label>
               <input type="checkbox" required /> I have checked the source
@@ -489,20 +308,6 @@ export default function Editor({
               implementation is complete.
             </label>
           )}
-          <p>{b.steps}</p>
-        </>
-      )}
-      <div className="row">
-        <button
-          type="button"
-          onClick={() => (step ? next(step - 1) : history.back())}
-        >
-          {step ? "Back" : "Save & exit"}
-        </button>
-        <button className="primary">
-          {step === 5 || b.topic ? "Publish" : "Continue"}
-        </button>
-      </div>
-    </form>
-  );
-}
+{msg&&<p role="alert" className="formmsg">{msg}</p>}
+<p className="note">Credit the original creator and explain what you're reusing. Share only material you have permission to post. Be kind and specific; posts that misattribute work can be reported.</p>
+<div className="row"><button type="button" onClick={()=>history.back()}>Save & exit</button><button className="btn" type="button" aria-pressed={preview} onClick={()=>P(!preview)}>{preview?'Hide preview':'Preview'}</button><button disabled={busy||progress>0} className="primary">{busy?'Publishing…':'Publish'}</button></div></form>}

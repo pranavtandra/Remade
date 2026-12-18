@@ -45,21 +45,22 @@ p.setDefaultTimeout(5000);
 p.on("pageerror", console.error);
 await p.goto("/create");
 let fill = async (label, v) => p.getByLabel(label).fill(v);
-let next = () => p.getByText("Continue", { exact: true }).click();
+
+
 await fill("Title", "Reclaimed Laptop Fan Desk Cooler");
 await fill("Description", "Airflow from a broken laptop");
-await next();
-await p.locator("input[type=file]").setInputFiles("public/0.webp");
+
+await p.locator("summary").filter({hasText:"Attach images"}).click();await p.locator("input[type=file]").setInputFiles("public/0.webp");
 await p.getByText("Make cover").waitFor();
-await next();
+
 await fill("Recovered materials", "Laptop fan, USB cable, wood");
-await fill("Source", "E-waste");
+await fill("Source and condition", "E-waste");
 await fill("Original purpose", "Cooling");
 await fill("New purpose", "Ventilation");
-await fill("Total recovered", "1");
-await next();
-await next();
-await next();
+await p.getByText("Environmental impact and cost of materials").click();await fill("Total recovered", "1");
+
+
+
 await p.getByLabel("I confirm").check();
 await p.getByText("Publish", { exact: true }).click();
 await p
@@ -87,21 +88,21 @@ await post(client, event("comment", "w1", "workshop test"));
 assert.ok((await post(b)).events.some((e) => e.body === "workshop test"));
 console.log("Integration passed");
 await p.goto("/software");
-await p.locator("button.create").click();
-await p.getByText("Software Project", { exact: true }).click();
+await p.locator(".create").click();
+await p.getByText("Post details and visibility").click();
 await fill("Title", "Test device app");
 await fill("Description", "Reuse offline recognition models");
 await p.getByLabel("Status").selectOption("Open for Adoption");
-await next();
-await fill("Minimum system requirements", "Android, Camera");
-await next();
-await fill("Where I left off", "Need a camera for tests");
-await next();
-await fill("License *", "MIT");
+
+await p.getByText("Technical details and instructions").click();await fill("Minimum system requirements", "Android, Camera");
+
+await p.getByText("Project history and challenges").click();await fill("Where I left off", "Need a camera for tests");
+
+await p.getByText("Collaboration and licensing").click();await fill("License *", "MIT");
 await fill("How you can help", "Camera support");
-await next();
+
 await fill("Reusable work", "Reuse this camera recognition pipeline");
-await next();
+
 await p.getByText("Publish", { exact: true }).click();
 await p.getByText("Build published").waitFor();
 let app = (await post(client)).items[0];
@@ -143,15 +144,15 @@ await p.getByText("Create combined draft", { exact: false }).click();
 await fill("Title", "Integration recycling test");
 await fill("Description", "A recycling camera");
 await fill("What inspired", "Phone camera and classifier");
-await next();
-await next();
+
+
 await fill("Recovered materials", "Android smartphone");
-await fill("Source", "Old phone");
+await fill("Source and condition", "Old phone");
 await fill("Original purpose", "Calls");
 await fill("New purpose", "Recycling");
-await next();
-await next();
-await next();
+
+
+
 await p.getByLabel("I have checked").check();
 await p.getByLabel("I confirm").check();
 await p.getByText("Publish", { exact: true }).click();
@@ -159,10 +160,10 @@ await p.getByText("Build published").waitFor();
 let combined = (await post(client)).items[0];
 assert.equal(combined.extra, "h0");
 for (let c of ["hardware", "software"]) {
-  await p.goto("/" + c);
+  await p.goto("/" + c+"?sort=New");
   await p.getByText(combined.title, { exact: true }).first().waitFor();
   assert.equal(
-    await p.locator("article h3").getByText(combined.title).count(),
+    await p.locator("article h2").getByText(combined.title).count(),
     1,
   );
 }
@@ -174,6 +175,53 @@ let github = await post(client, {
   url: "https://github.com/octocat/Hello-World",
 });
 console.log("Public GitHub import", github.project?.title || github.error);
+// Regression: new drafts take their community's defaults, including category
+await p.goto("/new?community=software");
+await p.getByLabel("Title").waitFor();
+assert.equal(await p.getByLabel("Status").inputValue(), "Abandoned");
+assert.equal(await p.getByLabel("License *").inputValue(), "Unknown");
+assert.equal(await p.getByLabel("Category").inputValue(), "Developer Tools");
+await p.goto("/workshop/create?community=software");
+await p.getByLabel("Title").waitFor();
+assert.equal(await p.getByLabel("Post type").inputValue(), "Discussion");
+assert.equal(await p.getByLabel("Category").inputValue(), "Technical Questions");
+// Regression: choosing a showcase keeps it selected (it used to snap back to "Project")
+await p.getByLabel("Post type").selectOption("Repository showcase");
+assert.equal(await p.getByLabel("Post type").inputValue(), "Repository showcase");
+
+// Regression: preferences match the stored notice type, never the notice wording
+let noticesFor = async (c, user, type) => (await post(c)).events.filter((e) => e.kind === "notice" && e.target === user && e.type === type).length;
+assert.ok((await post(b, event("preference", "not-a-type"))).error, "unknown preference keys are rejected");
+let comment = async (by, text, ref = "") => { await post(by, event("comment", child.id, text, ref)); return (await post(by)).events.find((e) => e.kind === "comment" && e.body === text); };
+let parentComment = await comment(client, "question for the maintainer " + one);
+let repliesBefore = await noticesFor(client, one, "replied");
+await comment(b, "first answer", parentComment.id);
+assert.equal(await noticesFor(client, one, "replied"), repliesBefore + 1, "reply notices arrive and carry their type");
+await post(client, event("preference", "replied"));
+await comment(b, "second answer", parentComment.id);
+assert.equal(await noticesFor(client, one, "replied"), repliesBefore + 1, "turning off replies suppresses reply notices");
+let commentsBefore = await noticesFor(b, two, "commented");
+await comment(client, "replies preference must not hide comment notices to others " + one);
+assert.equal(await noticesFor(b, two, "commented"), commentsBefore + 1);
+await post(client, event("preference", "replied")); // restore
+
+// Regression: "Mute conversation" in the inbox silences that thread only, not the person
+await p.goto("/messages/" + two);
+await p.getByRole("button", { name: "Options" }).click();
+await p.getByRole("button", { name: "Mute conversation" }).click();
+await p.getByRole("button", { name: "Unmute conversation" }).waitFor();
+let mine = (await post(client)).events.filter((e) => e.user === one);
+assert.ok(mine.some((e) => e.kind === "silence" && e.target === "/messages/" + two), "mute writes a thread silence");
+assert.ok(!mine.some((e) => (e.kind === "quiet" || e.kind === "block") && e.target === two), "mute does not mute or block the person");
+let messagesBefore = await noticesFor(client, one, "message");
+await post(b, event("message", one, "muted thread"));
+assert.equal(await noticesFor(client, one, "message"), messagesBefore, "messages in a muted thread raise no notice");
+let followsBefore = await noticesFor(client, one, "followed");
+await post(b, event("follow", one));
+assert.equal(await noticesFor(client, one, "followed"), followsBefore + 1, "other notices from the same person still arrive");
+await p.getByRole("button", { name: "Unmute conversation" }).click(); // restore
+await p.getByRole("button", { name: "Mute conversation" }).waitFor();
+console.log("Regression checks passed");
 await browser.close();
 await b.dispose();
 await guest.dispose();

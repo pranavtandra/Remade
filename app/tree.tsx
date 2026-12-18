@@ -1,3 +1,4 @@
+import {Thumbnail} from "./art"
 import { ReactFlow, Controls, Background, MiniMap } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { type Item, parents, software, impact } from "./model";
@@ -43,23 +44,17 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
       )
       .map((x, i, arr) => ({
         id: x.id,
-        position: { x: (i - (arr.length - 1) / 2) * 290, y: j * 230 },
-        style: {
-          width: 232,
-          borderRadius: 12,
-          border: "2px solid " + (software(x) ? "#666cc1" : "#387254"),
-          borderTopColor: x.extra ? "#7775d2" : undefined,
-          background: x === selected ? "#fff3d9" : "white",
-          color: "#20332a",
-          boxShadow: "0 4px 14px #17241a12",
-        },
+        position: { x: (i - (arr.length - 1) / 2) * 290, y: j * 290 },
+        className: "lnode " + (x.extra ? "combined" : x.community) + (x.id === selected.id ? " chosen" : "") + (x.id === b.id ? " current" : ""),
+        style: { width: 220 },
+        ariaLabel: x.title + " by @" + x.user,
         data: {
           label: (
             <div>
               {x.extra ? <Combine /> : software(x) ? <Code2 /> : <Cpu />} m/
               {x.community}
               <br />
-              <strong>{x.title}</strong>
+              <div className="nodeThumb"><Thumbnail x={x}/></div><strong>{x.title.slice(0,52)}</strong>
               <br />@{x.user}
               <br />
               {x.change.slice(0, 52)}
@@ -100,22 +95,23 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
   );
   return (
     <>
-      <p>
+      <p className="note">
         {family.length} projects · {levels.length} generations ·{" "}
         {new Set(family.map((i) => i.user)).size} makers ·{" "}
         {impact(family, "Estimated")} kg estimated ·{" "}
         {impact(family, "Measured")} kg measured
       </p>
-      <select value={filter} onChange={(e) => F(e.target.value)}>
+      <div className="lineagebar" role="group" aria-label="Filter lineage">
         {["All", "software", "hardware"].map((k) => (
-          <option key={k}>{k}</option>
+          <button key={k} aria-pressed={filter === k} onClick={() => F(k)}>{k === "All" ? "All" : "m/" + k}</button>
         ))}
-      </select>
-      {selected !== b && (
+        <span className="legend"><i className="software"/>Software <i className="hardware"/>Hardware <i className="combined"/>Combined</span>
+      </div>
+      <div className="nodepreview" aria-live="polite"><b><a href={"/build/"+selected.id}>{selected.title} ↗</a></b> <a className="note" href={"/profile/"+selected.user}>@{selected.user}</a><p>{selected.change || selected.summary}</p>{selected.id !== b.id && (
         <a href={"/compare/" + b.id + "?q=" + selected.id}>
           Compare with {selected.title} →
         </a>
-      )}
+      )}</div>
       <div style={{ height: 530 }}>
         <ReactFlow
           key={filter + collapsed.join()}
@@ -126,7 +122,7 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
           onNodeClick={(_, n) => S(items.find((i) => i.id === n.id)!)}
         >
           <Controls />
-          <MiniMap />
+          <MiniMap pannable zoomable />
           <Background />
         </ReactFlow>
       </div>

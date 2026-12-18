@@ -1,7 +1,8 @@
+import {boardData,lookup} from "../board-data"
 import { hosted } from "../hosted";
 import { analyze } from "../analysis";
 import { repository } from "../github";
-import { parents, allowed, software } from "../model";
+import { parents, allowed, software, threadKey, conversationRef, isNoticeType, type NoticeType } from "../model";
 import { identify } from "../identify";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
@@ -76,7 +77,9 @@ export async function POST(req: Request) {
     if (a === "identify") return identify(p.photo);
     let id = randomUUID(),
       date = Date.now();
-    function notice(target: string, body: string, ref: string) {
+    // The type is stored on the notice; preferences match it exactly, never the notice text.
+    function notice(target: string, body: string, ref: string, type: NoticeType) {
+      if(d.events.some(x=>x.user===target&&((x.kind==="silence"&&x.target===threadKey(ref))||(x.kind==="preference"&&x.target===type)||(["quiet","block"].includes(x.kind)&&x.target===me))))return
       if (target && target !== me)
         d.events.unshift({
           id: randomUUID(),
@@ -86,6 +89,7 @@ export async function POST(req: Request) {
           body,
           ref,
           date,
+          type,
         });
     }
     if (a === "adopt" || a === "decision" || a === "resume") {
@@ -120,13 +124,13 @@ export async function POST(req: Request) {
           return fail("Invalid or pending application.");
         record.kind = "application";
         record.body = p.body;
-        notice(project.user, "requested adoption of " + project.title, link);
+        notice(project.user, "requested adoption of " + project.title, link, "adoption");
       } else if (a === "resume") {
         if (project.maintainer !== me || project.status === "Revived")
           return fail("Only the adopted maintainer can resume.");
         project.status = "Revived";
         record.body = "Development resumed by " + me;
-        notice(project.user, record.body, link);
+        notice(project.user, record.body, link, "adoption");
       } else {
         let application = d.events.find(
           (x) =>
@@ -149,6 +153,7 @@ export async function POST(req: Request) {
             ? "accepted your adoption request"
             : "declined your adoption request",
           link,
+          "adoption",
         );
         if (p.body === "Accept") {
           project.maintainer = application.user;
@@ -251,6 +256,7 @@ export async function POST(req: Request) {
             d.items.find((i) => i.id === k)!.user,
             "combined your work in " + b.title,
             "/build/" + id,
+            "remade",
           );
       let item = {
         ...b,
@@ -261,7 +267,7 @@ export async function POST(req: Request) {
       };
       d.items = [item, ...d.items.filter((i) => i.id !== item.id)];
       if (parent && !old)
-        notice(parent.user, "remade " + parent.title, "/build/" + id);
+        notice(parent.user, "remade " + parent.title, "/build/" + id, "remade");
     } else if (a === "read") {
       d.events = d.events.filter((e) => e.kind !== "notice" || e.target !== me);
     } else {
@@ -271,7 +277,7 @@ export async function POST(req: Request) {
             "join",
             "mute",
             "interest",
-            "accepted",
+            "quiet","silence","preference","accepted",
             "poll",
             "vote",
             "save",
@@ -291,6 +297,7 @@ export async function POST(req: Request) {
         })
         .safeParse(p);
       if (!parsed.success) return fail("Invalid entry");
+      if (parsed.data.kind === "preference" && !isNoticeType(parsed.data.target)) return fail("Unknown notification type");
       let e: EventRow = { ...parsed.data, user: me, id, date },
         { target, kind, body } = e;
       let b = d.items.find((i) => i.id === target),
@@ -378,23 +385,23 @@ export async function POST(req: Request) {
       ) {
         d.events.unshift(e);
         if (kind === "interest" && b)
-          notice(b.user, "is interested in " + body, url);
-        if (kind === "comment" && b) {
+          notice(b.user, "is interested in " + body, url, "interest");
+        if(kind==="accepted"&&b){let parent=d.events.find(x=>x.id===body&&x.kind==="comment");if(parent)notice(parent.user,"accepted your answer",url+"?comments=1#"+body,"accepted")}
+if (kind === "comment" && b) {
+let parent=d.events.find(x=>x.kind==="comment"&&x.id===e.ref&&x.target===target)
+if(parent&&parent.user!==b.user)notice(parent.user,"replied to you",url+"?comments=1#"+id,"replied")
           for (let u of d.users)
             if (body.includes("@" + u) && u !== b.user)
-              notice(u, "mentioned you in " + b.title, url);
+              notice(u, "mentioned you in " + b.title, url, "mentioned");
         }
-        if (kind === "message" || kind === "follow")
-          notice(
-            target,
-            kind === "message" ? "sent a message" : "followed you",
-            kind === "message" ? "/messages/" + me : url,
-          );
+        if (kind === "message") notice(target, "sent a message", conversationRef(me), "message");
+        if (kind === "follow") notice(target, "followed you", url, "followed");
         if (b && ["vote", "comment"].includes(kind))
           notice(
             b.user,
             (kind === "vote" ? "upvoted " : "commented on ") + b.title,
             url,
+            kind === "vote" ? "upvoted" : "commented",
           );
       }
     }
@@ -403,6 +410,10 @@ export async function POST(req: Request) {
         "Could not save. Retry after reloading or reduce photo size.",
       );
   }
+  if(typeof p.replyCount==="string")return Response.json({count:d.events.filter(e=>e.kind==="comment"&&e.target===p.replyCount).length})
+  if(typeof p.suggest==="string")return Response.json(lookup(d,p.suggest.slice(0,150)))
+const response={...d,me,events:d.events.filter(e=>visible(e,me)||(e.kind==="application"&&d.items.some(x=>x.id===e.target&&x.user===me)))}
+if(typeof p.board==="string")return Response.json({...response,...boardData(response,p.board),demo:process.env.REMADE_MODE!=="supabase"})
   return Response.json({
     ...d,
     vision: !!process.env.OPENAI_API_KEY,
