@@ -143,8 +143,9 @@ const defaultLicense: Record<Community, string> = { software: "Unknown", hardwar
  * kept where still valid: license always, category if it fits the new kind, status if it is an
  * ordinary project status.
  */
-export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic" | "status" | "license">) {
-  const topic = postTypes(community).includes(type) && !isProjectType(community, type);
+export function draftDefaults(community: Community, type: string, current?: Pick<Item, "category" | "topic" | "status" | "license">, kind?: { topic: boolean }) {
+  // `kind` pins project vs discussion when a type name exists as both ("Looking for Contributors" in m/software).
+  const topic = kind ? kind.topic : postTypes(community).includes(type) && !isProjectType(community, type);
   let status: string;
   if (topic) status = type;
   else if (type !== "Project" && isProjectType(community, type)) status = type;
@@ -154,6 +155,12 @@ export function draftDefaults(community: Community, type: string, current?: Pick
   if (current?.category && (topic ? topicCategories[community].includes(current.category) : !current.topic)) category = current.category;
   else category = topic ? topicCategories[community][0] : defaultProjectCategory[community];
   return { topic, status, category, license: current ? current.license : defaultLicense[community] };
+}
+
+/** Change a draft's post type. A published post or remake keeps its kind (project or discussion). */
+export function retype(draft: Pick<Item, "id" | "parent" | "community" | "category" | "topic" | "status" | "license">, type: string) {
+  const c = asCommunity(draft.community) ?? "hardware";
+  return draftDefaults(c, type, draft, draft.id || draft.parent ? { topic: draft.topic } : undefined);
 }
 
 /** Move a draft to another community, keeping it a project or a discussion and keeping its type when that type exists there. */
@@ -166,7 +173,8 @@ export function switchCommunity(draft: Pick<Item, "community" | "topic" | "statu
 /** Bring a stored post's type-dependent fields into line with what the editor offers (old seed data, old drafts). */
 export function normalizeDraft<T extends Item>(x: T): T {
   const c = asCommunity(x.community) ?? "hardware";
-  const typeOk = x.topic ? isTopicType(c, x.status) : projectStatuses[c].includes(x.status);
+  // Only discussions are corrected: an unlisted project status may be a legacy value the author chose, so it is kept.
+  const typeOk = !x.topic || isTopicType(c, x.status);
   const categoryOk = !x.topic || topicCategories[c].includes(x.category);
   if (typeOk && categoryOk) return x;
   const fixed = draftDefaults(c, x.topic ? (typeOk ? x.status : "Discussion") : "Project", x);

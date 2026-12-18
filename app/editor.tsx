@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { software, blank, asCommunity, draftDefaults, switchCommunity, normalizeDraft, postType, postTypes, topicCategories, projectStatuses, isProjectType, isTopicType, type Item } from "./model";
+import { software, blank, asCommunity, switchCommunity, normalizeDraft, retype, postType, postTypes, topicCategories, projectStatuses, isProjectType, isTopicType, type Item } from "./model";
 export default function Editor({
   initial,
   sources,
@@ -88,8 +88,7 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
 <p role="status">{saved?'Draft saved on this device':'Draft storage full. Keep this page open.'}</p>
 <div className="fields">
 <label>Community<select disabled={!!b.id||!!b.parent} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
-<label>Post type<select value={type} onChange={e=>{const t=e.target.value,d=draftDefaults(community,t,b);// A published post or remake keeps its kind; a shared type name ("Looking for Contributors") stays a discussion
-set({...b,...d,...((b.id||b.parent)&&d.topic!==b.topic?{topic:b.topic,status:t}:{})})}}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
+<label>Post type<select value={type} onChange={e=>set({...b,...retype(b,e.target.value)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
 </div>
       {sources.length > 1 && (
         <p>

@@ -5,6 +5,7 @@ import {
   coverage,
   draftDefaults,
   switchCommunity,
+  retype,
   normalizeDraft,
   projectStatuses,
   topicCategories,
@@ -103,10 +104,10 @@ test("Software cannot contribute mass and explicit device conflicts override sem
 });
 
 test("Draft defaults: one rule for new posts, community and post-type switches", () => {
-  assert.deepEqual(draftDefaults("software", "Project"), { topic: false, status: projectStatuses.software[0], category: "Developer Tools", license: "Unknown" });
-  assert.deepEqual(draftDefaults("hardware", "Project"), { topic: false, status: projectStatuses.hardware[0], category: "Home", license: "Attribution" });
+  assert.deepEqual(draftDefaults("software", "Project"), { topic: false, status: "Abandoned", category: "Developer Tools", license: "Unknown" });
+  assert.deepEqual(draftDefaults("hardware", "Project"), { topic: false, status: "Completed", category: "Home", license: "Attribution" });
   // Discussions never get a build category
-  assert.equal(draftDefaults("software", "Discussion").category, topicCategories.software[0]);
+  assert.equal(draftDefaults("software", "Discussion").category, "Technical Questions");
   assert.equal(draftDefaults("hardware", "Question", { category: "Kitchen", topic: false }).category, "Project Ideas");
   // A valid topic category survives a type switch; a project's free-text category survives project→project
   assert.equal(draftDefaults("software", "Poll", { category: "Code Review", topic: true }).category, "Code Review");
@@ -148,8 +149,8 @@ test("Switching post type keeps the author's license and ordinary status", () =>
   const adopt = draftDefaults("software", "Open for Adoption", mit);
   assert.equal(adopt.license, "MIT");
   assert.equal(adopt.status, "Open for Adoption");
-  const back = draftDefaults("software", "Project", { ...mit, status: "Work in Progress" });
-  assert.equal(back.status, "Work in Progress");
+  const back = draftDefaults("software", "Project", { ...mit, status: "Revived" });
+  assert.equal(back.status, "Revived");
   assert.equal(draftDefaults("hardware", "Question", { category: "Home", topic: false, status: "Completed", license: "No remakes" }).license, "No remakes");
 });
 
@@ -179,4 +180,29 @@ test("Migration is idempotent and merges old per-comment silences into one threa
   assert.equal(JSON.stringify(d.events), once);
   assert.deepEqual(d.events.filter((e) => e.kind === "silence").map((e) => e.target), ["/build/1", "/messages/x"]);
   assert.equal(d.events.filter((e) => e.kind === "vote").length, 2);
+});
+
+test("Retyping a published discussion keeps it a discussion with a valid category", () => {
+  const post = { ...blank, id: "t1", community: "software", topic: true, status: "Discussion", category: "Code Review" };
+  const next = retype(post, "Looking for Contributors");
+  assert.equal(next.topic, true);
+  assert.equal(next.status, "Looking for Contributors");
+  assert.equal(next.category, "Code Review");
+  assert.ok(topicCategories.software.includes(next.category));
+  // A new draft with the same choice becomes a project
+  assert.equal(retype({ ...post, id: "" }, "Looking for Contributors").topic, false);
+  // A remake stays a project
+  const remake = { ...blank, parent: "p", community: "software", topic: false, status: "Abandoned", category: "Developer Tools", license: "MIT" };
+  assert.deepEqual(retype(remake, "Open for Adoption"), { topic: false, status: "Open for Adoption", category: "Developer Tools", license: "MIT" });
+});
+
+test("Opening the editor keeps an unlisted project status", () => {
+  const legacy = { ...blank, community: "software", topic: false, status: "Seeking maintainer" };
+  assert.equal(normalizeDraft(legacy).status, "Seeking maintainer");
+});
+
+test("Migration merges duplicate preferences per user, never across users", () => {
+  const ev = (id, user, target) => ({ id, user, target, kind: "preference", body: "", ref: "", date: 1 });
+  const d = migrate({ me: "", users: [], items: [], events: [ev("1", "u", "sent a message"), ev("2", "u", "message"), ev("3", "v", "message")] });
+  assert.deepEqual(d.events.map((e) => e.user + ":" + e.target), ["u:message", "v:message"]);
 });
