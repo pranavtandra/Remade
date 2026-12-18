@@ -1,0 +1,49 @@
+# Remade
+
+Give good ideas a second life. Share unfinished code in m/software, document physical reuse in m/hardware, and combine projects across both communities.
+
+## Local demo
+
+Use Node 24 and npm. Run `npm ci`, then `npm run dev -- -H 127.0.0.1`. For the optimized version use `npm run build` followed by `npm start -- -H 127.0.0.1`. Open http://127.0.0.1:3000. No environment file or paid services are needed.
+
+The first API request creates SQLite tables and loads fictional data from app/seed.ts. This includes 25 makers, 33 projects including five cross-community families, locally stored AI-generated photographs, nine single-parent remakes, 35 discussions and example comments and votes. Use test credentials only. Keep this mode on localhost. The guest shortcut creates a fresh local account with a random password. Use email registration for a reusable account.
+
+Stop the server and run `npm run demo:reset` to archive the local database and reseed on the next visit after restarting. Backups in remade.sqlite.backup-* contain private demo data. Use a fresh browser context to clear local drafts and theme choices.
+
+## Three-minute cross-community demo
+
+1. Open /software and /hardware, then /build/s0. The classifier is a fictional manual project with a local README, history and tasks. It has no external repository. For a real public import, sign in and use Create → Software Project.
+2. Click Matches to see the discarded Android phone. Camera and Android are listed. Runtime compatibility still needs testing. Message its creator or choose Combine.
+3. Review both sources at /combine?parents=s0,h0. Choose Hardware, create a combined draft and use the judge shortcut if prompted. Enter AI Recycling Assistant, document what changed and the physical phone's source and purpose. Keep both-community sharing enabled. Use public/23.webp for a demo photo. Only confirm a completed implementation in the fictional demo or when genuinely completed.
+4. Open the published project and Lineage. Both communities reference the same ID. /build/c0/lineage, /build/c1/lineage and /build/c2/lineage show existing examples. /impact separates digital activity and completed physical reports.
+5. For adoption, publish your own Open for Adoption software and request it from another session. The creator reviews requests on the project. The accepted maintainer can confirm resumed development. This never grants GitHub rights or transfers code ownership.
+
+## Existing material demo
+
+1. Open /discover and enter “Two discarded laptop fans, one old USB cable, scrap wood, cardboard”. Coverage counts matched material names. Verify quantities and suitability yourself.
+2. Click Create → Hardware Project and choose Try demo as a new maker. Publish “Reclaimed Laptop Fan Desk Cooler”. Use public/0.webp as a demo upload, list laptop fan, USB cable and wood, document their source and transformation and select a weight basis if known.
+3. Compare the temperature-controlled fan with your build. Use Message to share your build with its maker. Seed makers cannot reply. For two-way chat, register a second account in a different browser context.
+4. Open /build/11 and choose Remake this build. Explain your substitution and publish. Open the new build and select Lineage. Pan, zoom and click nodes to visit ancestors.
+5. Vote, post a Workshop reply, and check /impact. Only completed builds count. Weight totals use one combined creator-reported value per build and separate measured and estimated values. A revision replaces its prior value.
+
+## Architecture
+
+Next.js App Router serves a responsive React client via path rewrites. app/page.tsx handles navigation and community views. app/editor.tsx handles draft storage and image compression. app/tree.tsx renders React Flow. app/api/route.ts validates mutations and filters private events for the signed-in user. app/local.ts stores scrypt credential hashes, HTTP-only cookie sessions and application state in SQLite. app/model.ts implements deterministic token-based weighted similarity, coverage, transaction checks and impact calculations. The inbox polls every two seconds.
+
+## Optional hosted configuration
+
+Copy .env.example to .env.local. For a separate Supabase project, apply supabase/migrations/001_state.sql and then supabase/migrations/002_communities.sql in its SQL editor. Enable email/password auth and configure the redirect URL. Set REMADE_MODE=supabase, SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY server-side. Use HTTPS for secure cookies. The hosted database starts empty. The migration enables RLS and denies direct client access. Server requests validate Supabase Auth tokens and update one versioned JSONB record with optimistic concurrency. For a Vercel preview, import the Next.js project, set those server variables and deploy with Node 24. Local mode is disabled on Vercel. This hosted path has not been tested against a live service.
+
+For optional signed-in photo identification set OPENAI_API_KEY and OPENAI_MODEL. Choosing a photo sends it to OpenAI for candidate material names. Check them before saving. Matching runs without AI. For optional structured project analysis, consent after publishing with the same key configured. Set OPENAI_EMBEDDING_MODEL to request vectors as well. The server sends selected descriptive fields only, excluding the README, files and images. Embedding similarity supplements keyword matching when both projects have vectors. Match weights and simple RAM and OS conflict checks are in app/model.ts. Scores are suggestions, never verified compatibility.
+
+GitHub import uses the public REST API. A read-only token is optional for a single request and is not saved. Only public repositories are supported. Imported metadata and license labels are unverified. No repository code runs. The README preview is truncated and contributor counts are limited to one page.
+
+Existing SQLite records are upgraded on first access by app/communities.ts. Original IDs and events are retained. The same account, project and event records support both feeds. The first parent remains in parent, additional IDs are in extra. The route handler validates parent references and editor permissions. Supabase keeps the existing protected state record, with no fictional demo seed.
+
+## Verification
+
+Run `npm test`, `npx tsc --noEmit`, `npm run lint` (targeted Biome rules) and `npm run build`. With the app running locally, install Chromium with `npx playwright install chromium` or set CHROME to a compatible executable. Run `node smoke.mjs` to inspect desktop and phone widths and `node integration.mjs` for account, access control, publishing, messaging and lineage checks. Integration tests write demo data and assume a fresh seed. Start a second instance with REMADE_LOCAL_DB=/tmp/remade-test-unique.sqlite npm start -- -p 3018 -H 127.0.0.1 and run TEST_URL=http://127.0.0.1:3018 node integration.mjs. Use a new file for each run. The test requests public octocat/Hello-World metadata.
+
+## Limitations
+
+This is a local hackathon prototype. The hosted adapter needs live verification, token refresh, rate limiting, upload hardening, normalized storage, authorization review and load testing before public use. Public feed data and inline images are fetched together. There is no Supabase Storage, Realtime, database vector index, OAuth, private GitHub import, password recovery or automated moderation. Drafts live in browser storage. Hardware metadata is grouped per build. Task interest, activity histories, contribution counts, profile fields and impact metrics are simplified. Licenses and physical implementation claims require human verification. Public deployment needs additional work on storage, auditing and access controls.

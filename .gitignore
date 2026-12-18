@@ -1,0 +1,6 @@
+node_modules
+.next
+*.sqlite*
+.env*
+!.env.example
+*.tsbuildinfo
