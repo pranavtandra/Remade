@@ -15,7 +15,8 @@ import {
   type EventRow,
   split,
 } from "../model";
-import { cloud } from "../cloud";
+import { supabaseConfigured } from "../../lib/supabase/env";
+import { handleSupabase } from "../../lib/server/api";
 export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   if (
@@ -23,6 +24,25 @@ export async function POST(req: Request) {
     Number(req.headers.get("content-length")) > 9000000
   )
     return new Response(null, { status: 400 });
+  // Cross-site requests are refused: JSON bodies already require a CORS preflight, and this also checks Origin.
+  const origin = req.headers.get("origin");
+  if (origin) {
+    let same = false;
+    try {
+      same = new URL(origin).host === (req.headers.get("x-forwarded-host") || new URL(req.url).host);
+    } catch {}
+    if (!same) return new Response(null, { status: 403 });
+  }
+  if (supabaseConfigured()) {
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return Response.json({ error: "Invalid request" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object") return Response.json({ error: "Invalid request" }, { status: 400 });
+    return handleSupabase(body as Record<string, unknown>);
+  }
   let c = await cookies(),
     token = c.get("session")?.value || "",
     p = await req.json(),
@@ -35,7 +55,7 @@ export async function POST(req: Request) {
   let state;
   try {
     if (process.env.REMADE_MODE === "supabase")
-      state = await cloud(c, token, p);
+      return fail("Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to use Supabase (see SUPABASE_SETUP.md).");
     else if (useBlob) state = await hosted(c, token, p);
     else {
       if (
@@ -61,9 +81,7 @@ export async function POST(req: Request) {
       if (!result.vector && !Object.keys(result.analysis || {}).length)
         return fail("Analysis unavailable. Keyword matching remains active.");
       let fresh =
-        process.env.REMADE_MODE === "supabase"
-          ? await cloud(c, token, {})
-          : useBlob
+        useBlob
             ? await hosted(c, token, {})
             : (await import("../local")).local(c, token, {});
       let latest = fresh.d.items.find((i) => i.id === x.id);

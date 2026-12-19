@@ -1,4 +1,4 @@
-import {type Data,type Item,type IndexItem,type BoardMeta,type Metrics,split,trend,parents,software,coverage,link} from './model'
+import {type Data,type Item,type IndexItem,type BoardMeta,type Metrics,split,tagsFor,trendingTopics,openQuestions,trend,parents,coverage,link} from './model'
 
 /* Feed configuration shared by the server ranking (boardData) and the feed UI (board.tsx). */
 
@@ -47,8 +47,9 @@ export const HIDDEN_PARAMS=['limit','days','sort']
 
 const SEARCH_FIELDS=['title','summary','category','user','stack','repo','materials','specs','tools','notes','requirements','skills','status','license','hardware','use','tasks','readme'] as const satisfies readonly (keyof Item)[]
 
-export function tagsFor(x:Item){return [...new Set([...split(software(x)?x.stack:x.materials),...split(x.category),...split(x.specs).filter(t=>/^(linux|android|ios|windows|esp32)$/i.test(t))].filter(t=>t&&t!=='Home'))]}
 export function elapsed(date:number){let m=Math.floor((Date.now()-date)/60000);return m<1?'now':m<60?m+'m':m<1440?Math.floor(m/60)+'h':Math.floor(m/1440)+'d'}
+/** Relative time for bylines: "4h ago", "just now". */
+export function ago(date:number){const e=elapsed(date);return e==='now'?'just now':e+' ago'}
 
 export type Lookup={title:string,href:string,group:string}
 export function lookup(d:Data,term:string){
@@ -81,7 +82,11 @@ export function boardData(d:Data,path:string):{items:Item[],events:Data['events'
   const base=d.items.filter(x=>(!scope||x.community===scope||x.cross==='Yes')&&(community||!has('mute',x.community)))
   const counts=new Map<string,number>()
   for(let x of base.filter(x=>!x.topic))for(let t of tagsFor(x))counts.set(t,1+(counts.get(t)||0))
-  const popular=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,6)
+  // The /topics directory lists every topic; feed sidebars only need a few.
+  const popular=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,community==='topics'?500:6)
+  const published=base.filter(x=>!x.draft)
+  const trending=trendingTopics(published,Date.now())
+  const questions=openQuestions(published,metrics,d.events,u=>has('block',u)||has('quiet',u))
 
   const matchesView=(x:Item)=>!view||(isView(view)?VIEWS[view](x,ctx):view===x.status)
   const matchesFields=(x:Item)=>FILTER_FIELDS.every(k=>{const v=p.get(k);return !v||String(x[k]).toLowerCase().includes(v.toLowerCase())})
@@ -95,4 +100,5 @@ export function boardData(d:Data,path:string):{items:Item[],events:Data['events'
     // Long-form fields are blanked: feed cards never show them, and the payload stays small.
     items:shown.map(x=>({...x,photos:x.photos.slice(0,1),vector:undefined,analysis:undefined,readme:'',history:'',steps:'',notes:'',tasks:'',reuse:''})),
     events:mine.filter(e=>!['message','inventory','application','report','comment'].includes(e.kind)).concat(d.events.filter(e=>e.kind==='notice'&&e.target===d.me&&e.user!==d.me)),
-    board:{metrics:Object.fromEntries(shown.map(x=>[x.id,metrics[x.id]])),total:list.length,index,popular,makers:term?d.users.filter(x=>x.toLowerCase().includes(term)).slice(0,8):[]}}}
+    board:{metrics:Object.fromEntries(shown.map(x=>[x.id,metrics[x.id]])),total:list.length,index,popular,makers:term?d.users.filter(x=>x.toLowerCase().includes(term)).slice(0,8):[],trending,questions}}}
+

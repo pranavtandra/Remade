@@ -5,11 +5,17 @@ export default function Editor({
   sources,
   save,
   owner,
+  saveDraft,
+  remove,
 }: {
   initial: Item;
   sources: Item[];
   save: (b: Item) => Promise<boolean>;
   owner: string;
+  /** Supabase mode: keep an unpublished draft on the server. */
+  saveDraft?: (b: Item) => Promise<boolean>;
+  /** Supabase mode: permanently delete this post. */
+  remove?: () => Promise<void>;
 }) {
   const 
     key = owner + location.pathname + location.search,
@@ -88,7 +94,7 @@ B(true);X('')
 try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your draft is saved on this device; fix the issue above and try again.')}finally{B(false)}
 }}>
 <h1>{b.id?'Edit post':b.extra?'Combine projects':b.parent?'Remake this build':'New post'}</h1>
-<p role="status">{saved?'Draft saved on this device':'Draft storage full. Keep this page open.'}</p>
+<p role="status">{initial.draft?'Private draft · only you can see it. ':''}{saved?'Changes saved on this device':'Draft storage full. Keep this page open.'}</p>
 <div className="fields">
 <label>Community<select disabled={locked} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
 <label>Post type<select value={type} onChange={e=>set({...b,...retype(b,e.target.value)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
@@ -314,4 +320,4 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
           )}
 {msg&&<p role="alert" className="formmsg">{msg}</p>}
 <p className="note">Credit the original creator and explain what you're reusing. Share only material you have permission to post. Be kind and specific; posts that misattribute work can be reported.</p>
-<div className="row"><button type="button" onClick={()=>history.back()}>Save & exit</button><button className="btn" type="button" aria-pressed={preview} onClick={()=>P(!preview)}>{preview?'Hide preview':'Preview'}</button><button disabled={busy||progress>0} className="primary">{busy?'Publishing…':'Publish'}</button></div></form>}
+<div className="row"><button type="button" onClick={()=>history.back()}>Save & exit</button>{saveDraft&&(!initial.id||initial.draft)&&<button className="btn" type="button" disabled={busy||progress>0} onClick={async()=>{if(!b.title.trim()||!b.summary.trim())return X('Add a title and description to save a draft.');B(true);X('');try{if(await saveDraft(b))localStorage.removeItem(key)}finally{B(false)}}}>Save draft</button>}{remove&&initial.id&&<button className="btn danger" type="button" disabled={busy} onClick={async()=>{if(confirm('Delete this post permanently? Comments, votes and photos are removed. This cannot be undone.')){B(true);try{await remove()}finally{B(false)}}}}>Delete</button>}<button className="btn" type="button" aria-pressed={preview} onClick={()=>P(!preview)}>{preview?'Hide preview':'Preview'}</button><button disabled={busy||progress>0} className="primary">{busy?'Publishing…':'Publish'}</button></div></form>}

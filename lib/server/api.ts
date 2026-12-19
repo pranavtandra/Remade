@@ -1,0 +1,73 @@
+/**
+ * /api in Supabase mode. Identity comes only from the verified session (getClaims), never from the body.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { repository } from "../../app/github";
+import { identify } from "../../app/identify";
+import type { Viewer } from "../../app/model";
+import { oauthProviders } from "../supabase/env";
+import { createClient } from "../supabase/server";
+import { isUuid } from "./mapping";
+import { mutate, UserError } from "./mutations";
+import { buildView, suggest, type Ctx } from "./views";
+
+async function loadViewer(sb: SupabaseClient): Promise<Viewer | null> {
+  const { data } = await sb.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) return null;
+  const { data: p } = await sb.from("profiles").select("*").eq("id", claims.sub).maybeSingle();
+  if (!p) return null;
+  const providers = (claims.app_metadata as { providers?: string[] } | undefined)?.providers || [];
+  return {
+    id: p.id, email: typeof claims.email === "string" ? claims.email : "", username: p.username,
+    usernameConfirmed: p.username_confirmed, onboarded: p.onboarded, displayName: p.display_name, avatar: p.avatar_url,
+    bio: p.bio, website: p.website_url, github: p.github_username, location: p.location,
+    interests: p.interests || [], communities: p.communities || [], providers,
+  };
+}
+
+const error = (message: string, status = 400) => Response.json({ error: message }, { status });
+
+export async function handleSupabase(p: Record<string, unknown>) {
+  const sb = await createClient();
+  const viewer = await loadViewer(sb);
+  const ctx: Ctx = { sb, viewer };
+  const action = p.action;
+
+  if (action === "logout") {
+    await sb.auth.signOut({ scope: "local" });
+    return Response.json({ ok: true });
+  }
+  if (action === "login" || action === "signup") return error("Use the sign-in form.");
+  if (action === "github" || action === "identify") {
+    if (!viewer) return error("Please sign in.", 401);
+    return action === "github" ? repository(String(p.url || ""), typeof p.token === "string" ? p.token : undefined) : identify(p.photo);
+  }
+  if (typeof p.replyCount === "string") {
+    if (!isUuid(p.replyCount)) return Response.json({ count: 0 });
+    const { data } = await sb.from("projects").select("comment_count").eq("id", p.replyCount).maybeSingle();
+    return Response.json({ count: data?.comment_count || 0 });
+  }
+  if (typeof p.suggest === "string") return Response.json(await suggest(ctx, p.suggest));
+
+  let path = typeof p.path === "string" ? p.path : typeof p.board === "string" ? p.board : "/";
+  if (!path.startsWith("/") || path.startsWith("//")) path = "/";
+  if (action) {
+    try {
+      const next = await mutate(ctx, p);
+      if (action === "analyze") return Response.json({ ok: true });
+      if (next) path = next;
+    } catch (e) {
+      if (e instanceof UserError) return error(e.message, viewer ? 400 : 401);
+      console.error("Remade mutation failed", action, e instanceof Error ? e.message : "unknown");
+      return error("Could not save. Please retry.", 500);
+    }
+  }
+  try {
+    const view = await buildView(ctx, path);
+    return Response.json({ ...view, auth: { mode: "supabase", providers: oauthProviders, ...(viewer ? { viewer } : {}) } });
+  } catch (e) {
+    console.error("Remade view failed", e instanceof Error ? e.message : "unknown");
+    return error(e instanceof Error && e.message.startsWith("Feed") ? e.message : "Could not load this page. Please retry.", 503);
+  }
+}

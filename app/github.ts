@@ -1,4 +1,11 @@
-export async function repository(input: string, token?: string) {
+/**
+ * Import public metadata for a GitHub repository. A token typed by the member is used for this request
+ * only and is never stored or logged; the optional server GITHUB_TOKEN only raises public rate limits.
+ * Private repositories are always refused.
+ */
+export async function repository(input: string, userToken?: string) {
+  const token = userToken || process.env.GITHUB_TOKEN || "";
+  let limited = false;
   const parts = String(input).match(
     /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/?$/,
   );
@@ -17,10 +24,13 @@ export async function repository(input: string, token?: string) {
       cache: "no-store",
       signal: AbortSignal.timeout(9000),
     });
+    if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0") limited = true;
     return res.ok ? res.json() : null;
   }
   try {
     let r = await get(base);
+    if (limited)
+      return Response.json({ error: "GitHub's rate limit was reached. Try again in a few minutes or enter details manually." });
     if (!r || r.private)
       return Response.json({
         error:
@@ -31,7 +41,7 @@ export async function repository(input: string, token?: string) {
       get(base + "/readme"),
       get(base + "/contributors?per_page=100"),
       get(base + "/commits?per_page=1"),
-      token ? get("/user") : null,
+      userToken ? get("/user") : null,
     ]);
     return Response.json({
       account: account?.login,
@@ -47,6 +57,8 @@ export async function repository(input: string, token?: string) {
           : "",
         activity: [
           r.owner.login,
+          r.archived && "archived",
+          r.pushed_at && "last push " + String(r.pushed_at).slice(0, 10),
           r.stargazers_count + " stars",
           r.forks_count + " forks",
           r.open_issues_count + " open issues incl. PRs",

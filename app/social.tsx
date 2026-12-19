@@ -1,15 +1,62 @@
-import {useState,useEffect,useRef,useId,type ReactNode} from 'react'
-import {ChevronUp,Bookmark,Ellipsis,X,Search} from 'lucide-react'
-import {type Data,reportReasons} from './model'
+import {useState,useEffect,useLayoutEffect,useRef,useId,type ReactNode,type CSSProperties} from 'react'
+import {createPortal} from 'react-dom'
+import {ArrowUp,Bookmark,Ellipsis,X,Search,Share2,Link2,GitFork,Combine,Waypoints,HandHelping,Flag,Pencil,Trash2} from 'lucide-react'
+import {type Data,type Item,type IndexItem,type PublicProfile,reportReasons,allowed,link} from './model'
 import {api,copy} from './client'
+import {trustedAvatar} from '../lib/supabase/env'
 import type {Lookup} from './board-data'
 /** True when the viewer muted or blocked this user, so their content is collapsed. */
 export const isHidden=(a:Pick<Actions,'has'>,user:string)=>a.has('block',user)||a.has('quiet',user)
-export type Actions={act:(kind:string,target:string,body?:string,ref?:string)=>Promise<Data|undefined>|undefined;has:(kind:string,target:string)=>boolean;me:string;auth:(path:string)=>string}
-const AVATAR_COLORS=['#ffc095','#cec7ff','#a8dacb','#ffda9f']
-/** The one avatar for a member: same colour and initial everywhere (feed, header, messages). Decorative; pair it with the name. */
-export function Avatar({user}:{user:string}){return <span className="avatar" aria-hidden="true" style={{background:AVATAR_COLORS[(user.charCodeAt(0)||0)%AVATAR_COLORS.length]}}>{user[0]?.toUpperCase()}</span>}
+export type Actions={act:(kind:string,target:string,body?:string,ref?:string)=>Promise<Data|undefined>|undefined;has:(kind:string,target:string)=>boolean;me:string;auth:(path:string)=>string;
+/** Supabase mode only: send another /api action (comment edits and deletes). */
+request?:(payload:object)=>Promise<Data|undefined>}
+
+/* ---------- Toast: one short confirmation at a time ("Link copied") ---------- */
+const TOAST='remade:toast'
+export function toast(message:string){window.dispatchEvent(new CustomEvent(TOAST,{detail:message}))}
+export function Toaster(){
+  const [msg,M]=useState('')
+  useEffect(()=>{let t:ReturnType<typeof setTimeout>;const show=(e:Event)=>{M((e as CustomEvent<string>).detail);clearTimeout(t);t=setTimeout(()=>M(''),2400)};window.addEventListener(TOAST,show);return()=>{window.removeEventListener(TOAST,show);clearTimeout(t)}},[])
+  return <div className="toast" role="status" aria-live="polite" data-open={!!msg||undefined}>{msg}</div>}
+
+/* ---------- Avatars ---------- */
+// Neutral greys only: user photos carry the colour in this design.
+const AVATAR_TONES=['#3a3a3a','#4a4a4a','#2f2f2f','#575757']
+/** Public profile pictures for the current page, keyed by username (Supabase mode). */
+let profileRegistry:Record<string,PublicProfile>={}
+export function setProfiles(p?:Record<string,PublicProfile>){profileRegistry=p||{}}
+/** The one avatar for a member, the same everywhere. Decorative; pair it with the name. */
+export function Avatar({user,size}:{user:string,size?:number}){const src=profileRegistry[user]?.avatar,style=size?{width:size,height:size,fontSize:Math.round(size*.42)}:undefined;if(src&&trustedAvatar(src))return <img className="avatar" src={src} alt="" aria-hidden="true" width={size||34} height={size||34} loading="lazy" style={style}/>;return <span className="avatar" aria-hidden="true" style={{background:AVATAR_TONES[(user.charCodeAt(0)||0)%AVATAR_TONES.length],...style}}>{user[0]?.toUpperCase()}</span>}
 export function Author({user}:{user:string}){return <a className="person" href={'/profile/'+user}><Avatar user={user}/>{user}</a>}
+
+/* ---------- Dropdown menu ---------- */
+/**
+ * A small dropdown anchored to its button. It renders in a portal with fixed coordinates, so it is never
+ * clipped by the scrolling feed. Escape, an outside click, Tab away or scrolling close it; arrow keys move
+ * between items, and focus returns to the button.
+ */
+export function Menu({label,button,className,children,placement='below',align='end'}:{label:string,button:ReactNode,className?:string,children:(close:()=>void)=>ReactNode,placement?:'below'|'above',align?:'start'|'end'}){
+  const [open,O]=useState(false),[pos,P]=useState<CSSProperties>({visibility:'hidden'}),btn=useRef<HTMLButtonElement>(null),pop=useRef<HTMLDivElement>(null),id=useId()
+  const items=()=>[...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not([disabled])')||[])]
+  function close(focus=true){O(false);if(focus)btn.current?.focus()}
+  useLayoutEffect(()=>{if(!open)return;const r=btn.current!.getBoundingClientRect(),w=pop.current!.offsetWidth,h=pop.current!.offsetHeight
+    let left=align==='end'?r.right-w:r.left;left=Math.max(8,Math.min(left,innerWidth-w-8))
+    let top=placement==='above'?r.top-6-h:r.bottom+6;if(top+h>innerHeight-8)top=r.top-6-h;if(top<8)top=Math.min(r.bottom+6,innerHeight-h-8)
+    P({left,top})},[open,align,placement])
+  // Focus the first item once the menu is positioned and visible (a hidden element cannot take focus).
+  useEffect(()=>{if(open&&pos.visibility!=='hidden')items()[0]?.focus()},[open,pos])
+  useEffect(()=>{if(!open)return
+    const outside=(e:Event)=>{const t=e.target as Node;if(!pop.current?.contains(t)&&!btn.current?.contains(t))close(false)}
+    const scroll=(e:Event)=>{if(!pop.current?.contains(e.target as Node))close(false)}
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();close()}}
+    document.addEventListener('pointerdown',outside);document.addEventListener('scroll',scroll,true);window.addEventListener('resize',scroll);document.addEventListener('keydown',escape)
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',scroll);document.removeEventListener('keydown',escape)}},[open])
+  function key(e:React.KeyboardEvent){
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();const list=items(),i=list.indexOf(document.activeElement as HTMLElement),n=list.length
+      list[e.key==='Home'?0:e.key==='End'?n-1:(i+(e.key==='ArrowDown'?1:-1)+n)%n]?.focus()}}
+  return <><button ref={btn} type="button" className={className} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open?id:undefined} onClick={()=>{P({visibility:'hidden'});O(!open)}}>{button}</button>
+  {open&&createPortal(<div ref={pop} id={id} role="menu" aria-label={label} className="dropdown" style={pos} onKeyDown={key} onBlur={e=>{const to=e.relatedTarget;if(to&&!e.currentTarget.contains(to)&&!btn.current?.contains(to))close(false)}}>{children(()=>close())}</div>,document.body)}</>}
+
 /** Mute, block and report controls for another member. `target` is what a report points at (a post id, or the member). */
 export function Moderation({a,user,target,href,muteLabel,onMute,muted}:{a:Actions,user:string,target:string,href?:string,muteLabel?:string,onMute?:()=>void,muted?:boolean}){
   const [msg,M]=useState(''),id=useId(),isMuted=muted??a.has('quiet',user)
@@ -21,22 +68,43 @@ export function Dialog({close,title,children}:{close:()=>void,title:string,child
 const ref=useRef<HTMLDialogElement>(null)
 useEffect(()=>{let d=ref.current!;d.showModal();return()=>d.close()},[])
 return <dialog ref={ref} aria-label={title} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><section><button className="dismiss" aria-label="Close" onClick={close}><X/></button><h2>{title}</h2>{children}</section></dialog>}
-export function Reaction({a,id,kind='vote',count=0}:{a:Actions,id:string,kind?:string,count?:number}){
+
+/** Upvote, Save or Follow toggle. `label` adds the visible word next to the save icon (feed rows). */
+export function Reaction({a,id,kind='vote',count=0,label}:{a:Actions,id:string,kind?:string,count?:number,label?:boolean}){
 let [busy,B]=useState(false),selected=a.has(kind,id),active=busy?!selected:selected
-return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}}>{kind==='vote'?<><ChevronUp/>{count+Number(active)-Number(selected)}</>:kind==='save'?<Bookmark fill={active?'currentColor':'none'}/>:active?'Following':'Follow'}</button>}
-export function More({a,id,user,href,edit}:{a:Actions,id:string,user:string,href:string,edit?:string}){
-let [open,O]=useState(false),[msg,M]=useState('')
-return <><button className="more" aria-label="More actions" onClick={()=>O(true)}><Ellipsis/></button>{open&&<Dialog title="Options" close={()=>O(false)}><div className="options">
-<button onClick={async()=>M(await copy(location.origin+href)?'Link copied':location.origin+href)}>Copy link</button>
-<button onClick={()=>a.act('save',id)}>{a.has('save',id)?'Remove bookmark':'Save'}</button>
-{edit&&a.me===user&&<a href={edit}>Edit post</a>}
-{user!==a.me&&<Moderation a={a} user={user} target={id} href={href}/>}
-<span role="status">{msg}</span></div></Dialog>}</>}
+return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}}>{kind==='vote'?<><ArrowUp aria-hidden="true"/><span>{count+Number(active)-Number(selected)}</span></>:kind==='save'?<><Bookmark aria-hidden="true" fill={active?'currentColor':'none'}/>{label&&<span>{active?'Saved':'Save'}</span>}</>:active?'Following':'Follow'}</button>}
+
+/** Share a URL: the native share sheet on touch devices, otherwise copy it. */
+export async function share(title:string,href:string){const full=location.origin+href;if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({title,url:full})}catch{}}else toast(await copy(full)?'Link copied':full)}
+
+/**
+ * Overflow menu for a post or comment. With `x` (a project or discussion) it adds the project actions that
+ * apply to it and to the viewer: lineage, matches, combine, adoption, edit and delete.
+ */
+export function More({a,id,user,href,edit,x}:{a:Actions,id:string,user:string,href:string,edit?:string,x?:Item|IndexItem}){
+  const [report,R]=useState(false),project=x&&!x.topic,maintainer=x&&'maintainer' in x&&x.maintainer===a.me
+  const item=(key:string,icon:ReactNode,text:string,onClick:()=>void)=><button key={key} role="menuitem" type="button" onClick={onClick}>{icon}{text}</button>
+  const go=(key:string,icon:ReactNode,text:string,to:string)=><a key={key} role="menuitem" href={to}>{icon}{text}</a>
+  return <><Menu label="More actions" className="more" button={<Ellipsis aria-hidden="true"/>}>{close=><>
+    {x&&item('share',<Share2/>,'Share',()=>{close();void share(x.title,href)})}
+    {item('copy',<Link2/>,'Copy link',async()=>{close();toast(await copy(location.origin+href)?'Link copied':location.origin+href)})}
+    {project&&go('lineage',<Waypoints/>,'View lineage',link(x)+'/lineage')}
+    {project&&go('matches',<GitFork/>,'Find matching projects',link(x)+'#matches')}
+    {project&&allowed(x)&&go('combine',<Combine/>,'Combine with another project','/combine?parents='+x.id)}
+    {project&&x.community==='software'&&x.status==='Open for Adoption'&&user!==a.me&&go('adopt',<HandHelping/>,'Request adoption',a.auth(link(x)+'#adoption'))}
+    {edit&&(a.me===user||maintainer)&&go('edit',<Pencil/>,'Edit',edit)}
+    {x&&a.request&&a.me===user&&item('delete',<Trash2/>,'Delete',async()=>{close();if(confirm('Delete “'+x.title+'”? This cannot be undone.')&&await a.request?.({action:'delete',target:x.id}))location.href='/profile/'+a.me})}
+    {user!==a.me&&item('report',<Flag/>,'Report or mute…',()=>{close();R(true)})}
+  </>}</Menu>
+  {report&&<Dialog title="Report or mute" close={()=>R(false)}><div className="options"><Moderation a={a} user={user} target={id} href={href}/></div></Dialog>}</>}
+
+/* ---------- Global search ---------- */
 export function SearchBox({initial}:{initial:string}){
 let [q,Q]=useState(initial),[open,O]=useState(false),[rows,R]=useState<Lookup[]>([]),[index,I]=useState(-1),ref=useRef<HTMLInputElement>(null),uid=useId(),listId=uid+'list',optionId=(i:number)=>uid+'o'+i
 const groups=[...new Set(rows.map(r=>r.group))].map(g=>({g,rows:rows.map((r,i)=>({r,i})).filter(({r})=>r.group===g)})),active=open&&rows[index]?optionId(index):undefined
-useEffect(()=>{function key(e:KeyboardEvent){if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')){e.preventDefault();ref.current?.focus()}}document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[])
-function recent():string[]{return JSON.parse(localStorage.recentSearches||'[]')}
+// "/" or Ctrl/Cmd+K focuses search from anywhere outside a text field.
+useEffect(()=>{function key(e:KeyboardEvent){const typing=!!(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]');if((e.key==='k'||e.key==='K')&&(e.metaKey||e.ctrlKey)){e.preventDefault();ref.current?.focus();ref.current?.select()}else if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!typing){e.preventDefault();ref.current?.focus()}}document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[])
+function recent():string[]{try{return JSON.parse(localStorage.recentSearches||'[]')}catch{return []}}
 useEffect(()=>{if(!open)return;let abort=new AbortController(),t=setTimeout(async()=>{try{let found=await api<Lookup[]>({suggest:q},{signal:abort.signal});if(Array.isArray(found)){I(-1);R([...(q?[]:recent().map(title=>({title,href:'/search?q='+encodeURIComponent(title),group:'Recent'}))),...found])}}catch{}},160);return()=>{clearTimeout(t);abort.abort()}},[q,open])
 function remember(){if(q.trim())localStorage.recentSearches=JSON.stringify([...new Set([q,...recent()])].slice(0,4))}
-return <form className="finder" action="/search" role="search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}} onSubmit={e=>{remember();if(open&&rows[index]){e.preventDefault();location.href=rows[index].href}}}><Search/><input ref={ref} name="q" role="combobox" aria-autocomplete="list" aria-controls={listId} aria-expanded={open&&rows.length>0} aria-activedescendant={active} aria-label="Search projects, tags, or makers" autoComplete="off" placeholder="Search projects, tags, or makers" value={q} onFocus={()=>O(true)} onChange={e=>{Q(e.target.value);I(-1);O(true)}} onKeyDown={e=>{if(e.key==='Escape')O(false);if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows.length){e.preventDefault();let i=Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowDown'?1:-1)));I(i);document.getElementById(optionId(i))?.scrollIntoView({block:'nearest'})}}}/>{q&&<button type="button" aria-label="Clear search" onClick={()=>{Q('');I(-1);ref.current?.focus()}}><X/></button>}{open&&rows.length>0&&<div className="suggestions" id={listId} role="listbox" aria-label="Search suggestions">{groups.map(({g,rows:list})=><div key={g} role="group" aria-labelledby={uid+g}><b id={uid+g}>{g}</b>{list.map(({r,i})=><a key={i} id={optionId(i)} role="option" aria-selected={index===i} className={index===i?'active':''} onClick={remember} href={r.href}>{r.title}</a>)}</div>)}</div>}</form>}
+return <form className="finder" action="/search" role="search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}} onSubmit={e=>{remember();if(open&&rows[index]){e.preventDefault();location.href=rows[index].href}}}><Search aria-hidden="true"/><input ref={ref} name="q" role="combobox" aria-autocomplete="list" aria-controls={listId} aria-expanded={open&&rows.length>0} aria-activedescendant={active} aria-label="Search Remade" aria-keyshortcuts="Control+K Meta+K /" autoComplete="off" placeholder="Search remade (projects, code, hardware, people)..." value={q} onFocus={()=>O(true)} onChange={e=>{Q(e.target.value);I(-1);O(true)}} onKeyDown={e=>{if(e.key==='Escape'){O(false)}if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows.length){e.preventDefault();let i=Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowDown'?1:-1)));I(i);document.getElementById(optionId(i))?.scrollIntoView({block:'nearest'})}}}/>{q&&<button type="button" className="clear" aria-label="Clear search" onClick={()=>{Q('');I(-1);ref.current?.focus()}}><X/></button>}{open&&rows.length>0&&<div className="suggestions" id={listId} role="listbox" aria-label="Search suggestions">{groups.map(({g,rows:list})=><div key={g} role="group" aria-labelledby={uid+g}><b id={uid+g}>{g}</b>{list.map(({r,i})=><a key={i} id={optionId(i)} role="option" aria-selected={index===i} className={index===i?'active':''} onClick={remember} href={r.href}>{r.title}</a>)}</div>)}</div>}</form>}

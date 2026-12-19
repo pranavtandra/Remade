@@ -49,6 +49,8 @@ export type Item = {
   topic: boolean;
   license: string;
   purchased: string;
+  /** A private, unpublished post (Supabase mode only). */
+  draft?: boolean;
 };
 export const blank: Item = {
   community: "hardware",
@@ -214,6 +216,11 @@ export type EventRow = {
   date: number;
   /** Notification category, on `notice` events only. */
   type?: NoticeType;
+  /** Whether a notice has been read (Supabase mode keeps read notices; the demo deletes them). */
+  read?: boolean;
+  /** Comment state (Supabase mode). */
+  edited?: boolean;
+  deleted?: boolean;
 };
 /** Per-project engagement counts computed on the server for the feed. */
 export type Metrics = { votes: number; replies: number; remakes: number };
@@ -225,8 +232,41 @@ export type BoardMeta = {
   index: IndexItem[];
   popular: [string, number][];
   makers: string[];
+  /** Most used topics (tags) among published posts, per time range. Keys are TREND_RANGES days ("" = all time). */
+  trending: Record<string, [string, number][]>;
+  /** Open community questions for the Needs help sidebar: unanswered first, then most recent. */
+  questions: Question[];
 };
+/** One open question in the Needs help sidebar. */
+export type Question = Pick<Item, "id" | "title" | "user" | "date" | "topic"> & { replies: number };
+/** Trending-topic time ranges: label → days ("" = all time). */
+export const TREND_RANGES: [string, string][] = [["Today", "1"], ["This week", "7"], ["This month", "30"], ["All time", ""]];
+/** The signed-in member's own account, sent only to that member (Supabase mode). */
+export type Viewer = {
+  id: string;
+  email: string;
+  username: string;
+  usernameConfirmed: boolean;
+  onboarded: boolean;
+  displayName: string;
+  avatar: string;
+  bio: string;
+  website: string;
+  github: string;
+  location: string;
+  interests: string[];
+  communities: string[];
+  providers: string[];
+};
+/** Present when real accounts are enabled. `providers` lists the OAuth logins configured for sign-in. */
+export type AuthInfo = { mode: "supabase"; providers: string[]; viewer?: Viewer };
+/** Public display details for members shown on a page. */
+export type PublicProfile = { name: string; avatar: string };
 export type Data = {board?:BoardMeta;
+  auth?: AuthInfo;
+  /** Server-computed counts keyed "kind:target" (e.g. "vote:<id>", "follow:<username>"). */
+  counts?: Record<string, number>;
+  profiles?: Record<string, PublicProfile>;
   version?: number;
   demo?: boolean;
   vision?: boolean;
@@ -235,6 +275,11 @@ export type Data = {board?:BoardMeta;
   items: Item[];
   events: EventRow[];
 };
+/** A count from the server when available, otherwise counted from events (demo mode). */
+export function countOf(d: Pick<Data, "counts" | "events">, kind: string, target: string) {
+  const known = d.counts?.[kind + ":" + target];
+  return known !== undefined ? known : d.events.filter((e) => e.kind === kind && e.target === target).length;
+}
 export const split = (s: string) =>
   s
     .split(/[,\n]/)
@@ -532,3 +577,34 @@ export function migrate(d: Data) {
   });
   return d;
 }
+
+/** Usernames: 2–25 letters, numbers, dots, dashes or underscores (mirrors the database check). */
+export const USERNAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]{1,24}$/;
+/** decodeURIComponent that returns "" for malformed input instead of throwing. */
+export function safeDecode(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
+}
+
+/** Tags shown for an item: its stack or materials, category and notable platforms. */
+export function tagsFor(x:Item){return [...new Set([...split(software(x)?x.stack:x.materials),...split(x.category),...split(x.specs).filter(t=>/^(linux|android|ios|windows|esp32)$/i.test(t))].filter(t=>t&&t!=='Home'))]}
+
+/** Top five project topics (tags) per trending range, counted over published projects in that window. */
+export function trendingTopics(items:Item[],now:number):Record<string,[string,number][]>{
+  const out:Record<string,[string,number][]>={}
+  for(const [,days] of TREND_RANGES){
+    const counts=new Map<string,[string,number]>()
+    for(const x of items)if(!x.topic&&(!days||now-x.date<=Number(days)*86400000))for(const t of tagsFor(x)){const k=t.toLowerCase(),c=counts.get(k);counts.set(k,[c?.[0]??t,(c?.[1]??0)+1])}
+    out[days]=[...counts.values()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,5)}
+  return out}
+
+/** Up to three open questions: unresolved discussions, unanswered first, then newest. Hidden creators are skipped. */
+export function openQuestions(items:Item[],metrics:Record<string,Metrics>,events:Data['events'],hidden:(user:string)=>boolean,limit=3):Question[]{
+  const solved=new Set(events.filter(e=>e.kind==='accepted').map(e=>e.target))
+  return items.filter(x=>x.topic&&!solved.has(x.id)&&!hidden(x.user))
+    .map(x=>({id:x.id,title:x.title,user:x.user,date:x.date,topic:true,replies:metrics[x.id]?.replies??0}))
+    .sort((a,b)=>Number(a.replies>0)-Number(b.replies>0)||b.date-a.date)
+    .slice(0,limit)}

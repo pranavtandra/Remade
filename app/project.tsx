@@ -1,13 +1,12 @@
 import {useState,type ReactNode} from 'react'
 import dynamic from 'next/dynamic'
-import {ArrowLeft,Combine,GitFork,MessageCircle,Share2,Send,Mail} from 'lucide-react'
+import {ArrowLeft,Combine,GitFork,MessageSquare,Share2,Send,Mail} from 'lucide-react'
 import {Thumbnail} from './art'
-import {Author,More,Reaction,type Actions} from './social'
+import {Author,More,Reaction,share as shareLink,type Actions} from './social'
 import {Labels,Remakes} from './board'
 import {elapsed} from './board-data'
 import {Badge,BeforeAfter,Preview,Adoption} from './community'
-import {type Data,type Item,type Ranked,allowed,software,split,lines,link,messageHref,lineage,rankMatches,tally} from './model'
-import {copy} from './client'
+import {type Data,type Item,type Ranked,allowed,software,split,lines,link,messageHref,lineage,rankMatches,tally,countOf} from './model'
 const Discussion=dynamic(()=>import('./discussion'),{ssr:false,loading:()=><div className="skeleton line"/>})
 const Tree=dynamic(()=>import('./tree'),{ssr:false,loading:()=><div className="skeleton graph"/>})
 
@@ -41,18 +40,19 @@ export function Matches({x,builds,a,limit=3}:{x:Item,builds:Item[],a:Actions,lim
 
 export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,request:(p?:object)=>Promise<Data|undefined>,mode:string}){
   const {items,events,me}=d,builds=items.filter(x=>!x.topic),id=b.id,sw=software(b),url=link(b)
-  const ev=tally(events),{count}=ev
-  const [photo,P]=useState(0),[note,N]=useState(''),[showTree,L]=useState(mode==='lineage')
+  const ev=tally(events),count=(kind:string,target:string)=>countOf(d,kind,target)
+  const [photo,P]=useState(0),[showTree,L]=useState(mode==='lineage')
   const {sources,remakes}=lineage(b,builds)
   const inspired=b.credit?items.find(t=>t.id===b.credit):undefined
   const history=ev.by('history',id)
   const people=[...new Set([b.user,b.maintainer,...ev.by('interest',id).map(e=>e.user)])].filter(Boolean)
-  async function share(){const full=location.origin+url;if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({title:b.title,url:full})}catch{}}else N(await copy(full)?'Link copied':full)}
   const tasks=lines(b.tasks),steps=lines(b.steps)
-  return <div className="columns project"><div className="stream">
-  <article className="panel detail">
-  <a className="back" href={'/'+b.community}><ArrowLeft/>Back to m/{b.community}</a>
-  <div className="credit"><Badge x={b}/><Author user={b.user}/><time dateTime={new Date(b.date).toISOString()}>· {elapsed(b.date)}</time>{b.user!==me&&<Reaction a={a} id={b.user} kind="follow"/>}<More a={a} id={id} user={b.user} href={url} edit={b.user===me||b.maintainer===me?url+'/edit':undefined}/></div>
+  return <div className="split project"><div className="pane" tabIndex={-1}><div className="pane-inner">
+  <article className="detail">
+  <a className="back" href={'/'+b.community} onClick={e=>{
+    // Coming from a Remade page: go back in history so the feed restores its exact position.
+    try{const from=new URL(document.referrer);if(from.origin===location.origin&&/^\/(software|hardware|explore|search|collections|profile\/[^/]+)?$/.test(from.pathname)&&window.history.length>1){e.preventDefault();window.history.back()}}catch{}}}><ArrowLeft/>Back</a>
+  <div className="credit"><Badge x={b}/><Author user={b.user}/><time dateTime={new Date(b.date).toISOString()}>· {elapsed(b.date)}</time>{b.user!==me&&<Reaction a={a} id={b.user} kind="follow"/>}<More a={a} id={id} user={b.user} href={url} edit={b.user===me||b.maintainer===me?url+'/edit':undefined} x={b}/></div>
   <h1>{b.title}</h1>
   <div className="meta"><span className="status">{b.status}</span>{b.license&&<span>{b.license}</span>}{b.category&&<span>{b.category}</span>}{b.cross==='Yes'&&<span>Shared in both communities</span>}</div>
   {sources.length>0&&<div className="origin"><GitFork/><div><p>{b.extra?'Combined from ':(b.relationship||'Remade from')+' '}{sources.map((s,i)=><span key={s.id}>{i>0&&' and '}<a href={link(s)}>{s.title}</a> by <a href={'/profile/'+s.user}>@{s.user}</a></span>)}</p>{b.change&&<p className="change">{b.change}</p>}</div></div>}
@@ -64,16 +64,16 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
   {b.topic&&b.status==='Poll'&&<div className="poll">{tasks.map(t=>{let votes=ev.by('poll',id).filter(e=>e.body===t),n=votes.length;return <button className="btn" key={t} aria-pressed={votes.some(e=>e.user===me)} onClick={()=>a.act('poll',id,t)}>{t}<small>{n}</small></button>})}</div>}
   <div className="interact actions">
   <Reaction a={a} id={id} count={count('vote',id)}/>
-  <a href="#discussion" onClick={()=>requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.replybox textarea')?.focus())}><MessageCircle/>{count('comment',id)} <span>{count('comment',id)===1?'Reply':'Replies'}</span></a>
+  <a href="#discussion" onClick={()=>requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.replybox textarea')?.focus())}><MessageSquare/>{count('comment',id)} <span>{count('comment',id)===1?'Reply':'Replies'}</span></a>
   {!b.topic&&<Remakes a={a} items={builds} x={b}/>}
   {!b.topic&&allowed(b)&&<a href={'/combine?parents='+id}><Combine/><span>Combine</span></a>}
-  <button onClick={share}><Share2/><span>Share</span></button>
+  <button onClick={()=>void shareLink(b.title,url)}><Share2/><span>Share</span></button>
   {b.user!==me&&<a href={a.auth(messageHref(b.user,id))}><Send/><span>Message</span></a>}
   <Reaction kind="save" a={a} id={id}/>
   </div>
-  <span role="status" className="note">{note}</span>
   <div className="next">{b.topic?<a className="btn" href={a.auth('/create/'+b.community+'?credit='+id)}>Build from this discussion</a>:allowed(b)?<a className="primary" href={a.auth(url+'/remake')}><GitFork/>Remake this build</a>:<span className="note">The creator asked for no remakes.</span>}
-  {sw&&!b.topic&&<Adoption x={b} d={d} send={request} auth={a.auth}/>}</div>
+  </div>
+  {sw&&!b.topic&&<div id="adoption"><Adoption x={b} d={d} send={request} auth={a.auth}/></div>}
   {b.analysis&&<Section title="AI analysis · unverified">{Object.entries(b.analysis).map(([k,v])=><p key={k}><b>{k}</b> · {v}</p>)}</Section>}
   {!b.topic&&(sw?<>
     <Section title={b.repo?'GitHub repository':'Source'}>{b.repo?<><a className="btn" href={b.repo} rel="noreferrer">Open repository ↗</a><p className="note">Shared for reference. Posting on Remade does not establish repository ownership.</p></>:<p>Manually documented project · No linked GitHub repository</p>}{b.demoUrl&&<a href={b.demoUrl} rel="noreferrer">Live demo ↗</a>}</Section>
@@ -95,9 +95,10 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
   </>)}
   {!b.topic&&<details className="section" id="lineage" open={showTree} onToggle={e=>L(e.currentTarget.open)}><summary>Project lineage · {sources.length} source{sources.length===1?'':'s'} · {remakes.length} remake{remakes.length===1?'':'s'}</summary>{showTree&&<Tree items={builds} b={b}/>}</details>}
   </article>
-  <section id="discussion" className="panel"><Discussion x={b} a={a} d={d} refresh={()=>request()}/></section>
-  </div>
-  <aside className="rail">
+  <section id="discussion" className="discussion"><Discussion x={b} a={a} d={d} refresh={()=>request()}/></section>
+  </div></div>
+  <aside className="discovery side-rail" aria-label="About this project">
+  <section className="side"><h2>Creator</h2><div className="creator"><Author user={b.user}/></div>{b.maintainer&&b.maintainer!==b.user&&<p className="muted">Maintained by <a href={'/profile/'+b.maintainer}>@{b.maintainer}</a></p>}{b.user!==me&&<a className="btn" href={a.auth(messageHref(b.user,id))}><Mail/>Message @{b.user}</a>}</section>
   {!b.topic&&<section className="side"><h2>Remake relationships</h2>
     {sources.map(s=><a key={s.id} className="mini" href={link(s)}><Thumbnail x={s}/><span><small>Original</small>{s.title}<small>@{s.user}</small></span></a>)}
     {remakes.slice(0,4).map(s=><a key={s.id} className="mini" href={link(s)}><Thumbnail x={s}/><span><small>Remake</small>{s.title}<small>@{s.user}</small></span></a>)}

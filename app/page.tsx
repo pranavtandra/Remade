@@ -1,25 +1,23 @@
 "use client";
-import {Reaction,SearchBox,Author,Avatar} from './social'
+import {Reaction,Author,Avatar} from './social'
 import Board,{Post,Empty,Labels,} from './board'
+import Shell from './shell'
 import {Inbox,Notifications} from './inbox'
 import Project,{Matches,Facts} from './project'
 import {Thumbnail} from './art'
 
-import { software, asCommunity, draftDefaults, type Community } from "./model";
+import { software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
+import { safeNext } from "../lib/redirect";
+import { SignIn, SignUp, ForgotPassword, ResetPassword, ProfileForm, AccountSettings, signOut, type ProfileInput } from "./auth";
+import { createClient } from "../lib/supabase/client";
+import { setProfiles } from "./social";
 import {
   CombinePage,
   Explanation,
   Totals,
 } from "./community";
-import { useState, useEffect, type ReactNode } from "react";
-import {
-  Plus,
-  MessageCircle,
-  Bell,
-  Bookmark,
-  User,
-  Boxes,
-} from "lucide-react";
+import { useState, useEffect, isValidElement, type ReactNode } from "react";
+import { Boxes } from "lucide-react";
 import {
   blank,
   remaining,
@@ -30,14 +28,12 @@ import {
   impact,
 } from "./model";
 import Editor from "./editor";
-import { applyTheme, followSystemTheme, setTheme, currentTheme, type ThemeChoice } from "./theme";
+import { applyTheme, followSystemTheme } from "./theme";
 
 const url = (b: Item) => (b.topic ? "/workshop/" : "/build/") + b.id;
 export default function Page() {
   let [data, set] = useState<Data>(),
-    [detail,D]=useState('Overview'),
-    [menu, M] = useState(false),
-
+    [detail,D]=useState(()=>typeof location==='undefined'?'Overview':new URLSearchParams(location.search).get('tab')||'Overview'),
     [quantity, U] = useState("1"),
     [project, B] = useState(""),
     [query, Q] = useState(""),
@@ -49,7 +45,7 @@ export default function Page() {
       let res = await fetch("/api", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({...payload,...(["/","/software","/hardware","/explore","/search"].includes(location.pathname)?{board:location.pathname+location.search}:{})}),
+          body: JSON.stringify({path:location.pathname+location.search,...payload,...(["/","/software","/hardware","/explore","/search","/topics"].includes(location.pathname)?{board:location.pathname+location.search}:{})}),
         }),
         d = await res.json();
       if (d.error) {
@@ -70,23 +66,38 @@ export default function Page() {
   }, []);
   useEffect(() => {
     void request();
-    let poll: ReturnType<typeof setInterval> | undefined;
-    if (location.pathname.startsWith("/messages")) {
-      poll = setInterval(() => {
-        if (!document.hidden) void request();
-      }, 8000);
-    }
-    return () => clearInterval(poll);
   }, []);
+  // Live updates: Supabase Realtime for messages and notifications, polling as the demo fallback.
+  const live = data?.auth?.viewer?.id;
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") M(false);
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, []);
-  if(!data)return <main aria-busy={!error}>{error?<div role="alert">{error}<button onClick={()=>request()}>Retry</button></div>:<div className="loading"><img src="/mark.svg" alt="Loading Remade" width="32"/><div/><div/><div/></div>}</main>
+    if (!data) return;
+    const messages = location.pathname.startsWith("/messages");
+    if (data.auth?.mode === "supabase") {
+      if (!live) return;
+      const sb = createClient();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const refresh = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void request(), 300);
+      };
+      const channel = sb.channel("live:" + live)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: "recipient_id=eq." + live }, refresh);
+      if (messages) channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refresh);
+      channel.subscribe();
+      // A slow poll covers dropped Realtime connections.
+      const poll = messages ? setInterval(() => { if (!document.hidden) void request(); }, 30000) : undefined;
+      return () => { clearTimeout(timer); clearInterval(poll); void sb.removeChannel(channel); };
+    }
+    if (!messages) return;
+    const poll = setInterval(() => {
+      if (!document.hidden) void request();
+    }, 8000);
+    return () => clearInterval(poll);
+  }, [!!data, live]);
+  if(!data)return <Loading error={error} retry={()=>void request()}/>
   let { demo, me, items, events } = data,
+    supa = data.auth?.mode === "supabase",
+    viewer = data.auth?.viewer,
     [, page, id = "", mode] = location.pathname.split("/"),
     params = new URLSearchParams(location.search),
     // Community for a new draft: /create/<community> or /new?community=<community>
@@ -98,7 +109,8 @@ export default function Page() {
     topics = items.filter((x) => x.topic),
     b = items.find((i) => i.id === id),
     mine = events.filter((e) => e.user === me),
-    notices = events.filter((e) => e.kind === "notice" && e.target === me);
+    notices = events.filter((e) => e.kind === "notice" && e.target === me && !e.read);
+  setProfiles(data.profiles);
   function go(path: string) {
     location.href = path;
   }
@@ -107,17 +119,18 @@ export default function Page() {
   }
   function act(kind: string, target: string, body = "", ref = "") {
     if (!me) {
+      // Come back to the same feed position after signing in.
+      try { sessionStorage.restoreFeed = location.pathname + location.search; } catch {}
       go(auth(location.pathname + location.search));
       return;
     }
     return request({ action: "event", kind, target, body, ref });
   }
-  const count = (kind: string, target: string) =>
-    events.filter((e) => e.kind === kind && e.target === target).length;
+  const count = (kind: string, target: string) => countOf(data!, kind, target);
   const has = (kind: string, target: string) =>
     mine.some((e) => e.kind === kind && e.target === target);
   const votes = (x: Item) => count("vote", x.id);
-  const a={act,has,me,auth}
+  const a={act,has,me,auth,...(supa?{request}:{})}
   function author(u:string){return <Author user={u}/>}
   function social(u: string, ref = "") {
     return u === me ? null : (
@@ -133,15 +146,15 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
   function grid(arr: Item[]) {
     return arr.length ? (
       <>
-        <div className="posts">
+        <div className="posts list">
           {arr.slice(0, limit).map((x) => card(x))}
         </div>
         {arr.length > limit && (
-          <button onClick={() => N(limit + 9)}>Load more</button>
+          <button className="load" onClick={() => N(limit + 9)}>Load more</button>
         )}
       </>
     ) : (
-      <Empty><p>{page==="collections"?"Nothing saved yet. Bookmark a build to come back to it.":detail==="Remakes"?"Be the first to take this project further.":"Nothing here yet."}</p><a href="/explore">Explore all builds →</a></Empty>
+      <Empty><p>{page==="collections"?"Nothing saved yet. Save a project to come back to it.":detail==="Remakes"?"Be the first to take this project further.":"Nothing here yet."}</p><a href="/explore">Explore projects →</a></Empty>
     );
   }
   function tabs(
@@ -164,6 +177,34 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
     );
   }
   function view(): ReactNode {
+    const accountPages = ["login", "signup", "forgot-password", "reset-password", "onboarding"];
+    if (supa && viewer && !viewer.usernameConfirmed && !accountPages.includes(page)) {
+      go("/onboarding?next=" + encodeURIComponent(location.pathname + location.search));
+      return null;
+    }
+    if (supa && !me && ["messages", "notifications", "collections", "inventory", "settings", "onboarding", "new", "create"].includes(page)) {
+      go(auth(location.pathname + location.search));
+      return null;
+    }
+    if (supa && (page === "login" || page === "signup") && me) {
+      go(safeNext(params.get("next")));
+      return null;
+    }
+    if (supa && page === "login") return <SignIn providers={data!.auth!.providers} />;
+    if (supa && page === "signup") return <SignUp providers={data!.auth!.providers} />;
+    if (supa && page === "forgot-password") return <ForgotPassword />;
+    if (supa && page === "reset-password") return <ResetPassword signedIn={!!me} />;
+    if (supa && viewer && (page === "settings" || page === "onboarding")) {
+      const saveProfile = async (profile: ProfileInput) => !!(await request({ action: "profile", profile }));
+      return page === "onboarding" ? (
+        <ProfileForm viewer={viewer} providers={data!.auth!.providers} onboarding save={saveProfile} />
+      ) : (
+        <>
+          <ProfileForm viewer={viewer} providers={data!.auth!.providers} onboarding={false} save={saveProfile} />
+          <AccountSettings viewer={viewer} />
+        </>
+      );
+    }
     if(page==="new"&&!me)return <a href={auth(location.pathname+location.search)}>Sign in</a>; if (page === "combine")
       return <CombinePage items={builds} start={sources} auth={auth} />;
 
@@ -171,7 +212,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
       let reg = page === "signup";
       return (
         <form
-          className="panel narrow"
+          className="panel narrow auth"
           onSubmit={async (e) => {
             e.preventDefault();
             if (
@@ -198,7 +239,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
           {demo && (
             <button
               type="button"
-              className="btn"
+              className="btn wide"
               onClick={async () => {
                 const name = "judge" + Date.now();
                 if (
@@ -222,6 +263,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               Try demo as a new maker →
             </button>
           )}
+          {demo && <div className="divider">or</div>}
           {reg && <input required name="name" placeholder="Username" />}
           <input required type="email" name="email" placeholder="Email" />
           <input
@@ -231,12 +273,15 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
             minLength={8}
             placeholder="Password (8+ characters)"
           />
-          <button className="primary">
+          <button className="primary wide">
             {reg ? "Create account" : "Sign in"}
-          </button>{" "}
-          <a href={(reg ? "/login" : "/signup") + location.search}>
-            {reg ? "Sign in" : "Create account"}
-          </a>
+          </button>
+          <p className="switch">
+            {reg ? "Already have an account? " : "New to Remade? "}
+            <a href={(reg ? "/login" : "/signup") + location.search}>
+              {reg ? "Sign in" : "Create account"}
+            </a>
+          </p>
         </form>
       );
     }
@@ -295,6 +340,14 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
                     title: q,
                   }
           }
+          saveDraft={supa ? async (item) => {
+            let result = await request({ action: "draft", item });
+            if (result) go("/profile/" + me + "?tab=Drafts");
+            return !!result;
+          } : undefined}
+          remove={supa && mode === "edit" && b && b.user === me ? async () => {
+            if (await request({ action: "delete", target: b!.id })) go("/profile/" + me);
+          } : undefined}
           save={async (item) => {
             let result = await request({ action: "publish", item });
             if (result) {
@@ -347,6 +400,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               <Explanation key={y.id} a={b!} b={y} />
             ))}
           <select
+            aria-label="Compare with"
             value={q}
             onChange={(e) => go("/compare/" + id + "?q=" + e.target.value)}
           >
@@ -513,7 +567,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
           {s && (
             <>
               <h2>Compatible builds</h2>
-              <div className="grid">
+              <div className="posts list">
                 {builds
                   .filter((x) => !software(x))
                   .sort((a, b) => coverage(s, b).score - coverage(s, a).score)
@@ -539,7 +593,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
       );
     }
     if(page==="messages")return <Inbox d={data!} id={id} a={a}/>
-if(page==="notifications")return <Notifications d={data!} a={a} read={()=>request({action:"read"})}/>
+if(page==="notifications")return <Notifications d={data!} a={a} read={()=>request({action:"read"})} markRead={supa?(id?:string)=>request({action:"read",target:id}):undefined} clearRead={supa?()=>request({action:"clear"}):undefined}/>
     if (page === "settings" || page === "onboarding")
       return (
         <form
@@ -611,8 +665,9 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
         </>
       );
     if (page === "profile") {
-      let u = id || me,
-        arr = builds.filter((x) => x.user === u);
+      let u = safeDecode(id) || me,
+        drafts = items.filter((x) => x.user === u && x.draft),
+        arr = builds.filter((x) => x.user === u && !x.draft);
       return (
         <>
           <section className="panel">
@@ -643,6 +698,7 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
               "Collaborations",
               "Collections",
               "Impact",
+              ...(u === me && drafts.length ? ["Drafts"] : []),
             ],
             detail,
             D,
@@ -653,12 +709,14 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
             <p>Private collection</p>
           ) : (
             grid(
-              detail === "Collections"
+              detail === "Drafts"
+                ? drafts
+                : detail === "Collections"
                 ? items.filter((x) => has("save", x.id))
                 : detail === "Overview"
-                  ? items.filter((x) => x.user === u)
+                  ? items.filter((x) => x.user === u && !x.draft)
                   : detail === "Discussions"
-                    ? topics.filter((x) => x.user === u)
+                    ? topics.filter((x) => x.user === u && !x.draft)
                     : detail === "Collaborations"
                       ? builds.filter(
                           (x) =>
@@ -712,58 +770,73 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
           </div>
         </>
       );
-    if(page==='materials'&&id)return <><h1>{decodeURIComponent(id)}</h1>{grid(builds.filter(x=>x.materials.toLowerCase().includes(decodeURIComponent(id).toLowerCase())))}</>
-return data?.board?<Board d={data} a={a}/>:<Empty><a href="/">This page is unavailable. Return home →</a></Empty>
+    if(page==='materials'&&id)return <><h1>{safeDecode(id)}</h1>{grid(builds.filter(x=>x.materials.toLowerCase().includes(safeDecode(id).toLowerCase())))}</>
+if (page === "topics" && data?.board) return <Topics topics={data.board.popular} />;
+return data?.board?<Board d={data} a={a} reload={()=>request()}/>:<Empty><a href="/">This page is unavailable. Return home →</a></Empty>
 }
-return <><header><nav><a className="logo" href="/"><img width="32" height="32" src="/mark.svg" alt=""/>remade</a>
-<SearchBox initial={q}/>
-<a className="primary create" aria-label="New post" href={auth('/new?community='+(community||b?.community||'hardware'))}><Plus/><span>New post</span></a>
-          <a aria-label="Messages" href={auth("/messages")}>
-            <MessageCircle />
-          </a>
-          <a aria-label="Saved" href={auth("/collections")}><Bookmark/></a><a aria-label="Notifications" href={auth("/notifications")}>
-            <Bell />
-            {notices.length || ""}
-          </a>
-          <button aria-label="Account" onClick={() => M(!menu)}>
-            {me ? <Avatar user={me}/> : <span className="avatar"><User/></span>}
+const node = view();
+  const full = isValidElement(node) && (node.type === Board || node.type === Project || node.type === Inbox);
+  const messages = notices.filter((e) => e.ref?.startsWith("/messages")).length;
+  return (
+    <Shell
+      me={me}
+      page={page}
+      q={q}
+      newPost={"/new?community=" + (community || b?.community || "hardware")}
+      auth={auth}
+      counts={{ messages, notices: notices.length }}
+      demo={!!demo}
+      signOut={async () => {
+        if (supa) await signOut();
+        await request({ action: "logout" });
+        go("/");
+      }}
+      error={error && <div role="alert" className="error">{error} <button onClick={() => E("")}>Dismiss</button></div>}
+      full={full}
+    >
+      {full ? node : <div className="page">{node}</div>}
+    </Shell>
+  );
+}
 
-          </button>
-          {menu && (
-            <div className="menu panel">
-              {me ? (
-                <>
-                  <a href={"/profile/" + me}>My profile</a>
-                  <a href="/settings">Settings</a>
-                  <button
-                    onClick={async () => {
-                      await request({ action: "logout" });
-                      go("/");
-                    }}
-                  >
-                    Sign out
-                  </button>
-                </>
-              ) : (
-                <a href="/login">Sign in / Register</a>
-              )}
-              <a href="/explore">Explore</a><a href="/materials">Materials</a>
-              <a href="/workshop">Workshop</a>
-              <a href={auth("/inventory")}>My Materials</a>
-              <a href={auth("/collections")}>Saved</a>
-              <a href="/impact">Impact</a>
-              <label className="theme">Theme<select defaultValue={currentTheme()} onChange={(e)=>setTheme(e.target.value as ThemeChoice)}><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-              {demo ? "Demo · fictional data" : ""}
+/** First paint while the page data loads: the same frame and row shapes as the feed, so nothing jumps. */
+function Loading({ error, retry }: { error: string; retry: () => void }) {
+  return (
+    <div className="app" aria-busy={!error}>
+      <aside className="sidebar" aria-hidden="true"><div className="sidebar-head"><span className="wordmark">remade</span></div></aside>
+      <div className="workspace">
+        <header className="topbar"><div className="finder skeleton-bar" /></header>
+        <main className="content">
+          {error ? (
+            <div role="alert" className="error">{error} <button onClick={retry}>Retry</button></div>
+          ) : (
+            <div className="posts list loading-rows">
+              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="post skeleton-post"><span className="thumb" /><span><i /><i /><i /></span></div>)}
             </div>
           )}
-        </nav>
-      </header>
-      <main>
-        {error&&<div role="alert" className="error">{error} <button onClick={()=>E("")}>Dismiss</button></div>}
-        {view()}
-        <footer>
-          Remade · Give good ideas a second life.{" "}
-          {demo ? "· Demo with fictional data" : ""}
-        </footer>
-      </main>
-</>}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** Searchable directory of every project topic (tag), most used first. */
+function Topics({ topics }: { topics: [string, number][] }) {
+  const [filter, F] = useState("");
+  const shown = topics.filter(([t]) => t.toLowerCase().includes(filter.trim().toLowerCase()));
+  return (
+    <>
+      <h1>Topics</h1>
+      <input className="topic-filter" type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter} onChange={(e) => F(e.target.value)} />
+      {shown.length ? (
+        <ol className="topics directory">
+          {shown.map(([t, n], i) => (
+            <li key={t}><a href={"/search?tag=" + encodeURIComponent(t)}><span className="rank">{i + 1}</span><span className="topic">{t}</span><span className="uses">{n.toLocaleString()} {n === 1 ? "post" : "posts"}</span></a></li>
+          ))}
+        </ol>
+      ) : (
+        <Empty><p>No topics match “{filter}”.</p></Empty>
+      )}
+    </>
+  );
+}

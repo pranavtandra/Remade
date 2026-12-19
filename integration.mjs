@@ -88,7 +88,7 @@ await post(client, event("comment", "w1", "workshop test"));
 assert.ok((await post(b)).events.some((e) => e.body === "workshop test"));
 console.log("Integration passed");
 await p.goto("/software");
-await p.locator(".create").click();
+await p.locator(".newpost").click();
 await p.getByText("Post details and visibility").click();
 await fill("Title", "Test device app");
 await fill("Description", "Reuse offline recognition models");

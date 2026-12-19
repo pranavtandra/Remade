@@ -8,14 +8,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "biome lint app --only=correctness/noUnreachable --only=suspicious/noDuplicateObjectKeys --only=correctness/noUnusedImports",
-    "demo:reset": "node reset.mjs"
+    "lint": "biome lint app lib proxy.ts --only=correctness/noUnreachable --only=suspicious/noDuplicateObjectKeys --only=correctness/noUnusedImports",
+    "demo:reset": "node reset.mjs",
+    "test:db": "node --test tests/db.test.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
@@ -38,6 +40,7 @@
   },
   "type": "module",
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.1"
+    "@axe-core/playwright": "^4.14.1",
+    "@electric-sql/pglite": "^0.6.3"
   }
 }

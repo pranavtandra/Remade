@@ -1,43 +1,110 @@
-import {useState,useEffect,type ReactNode} from 'react'
-import {Home,Code2,Cpu,MessageCircle,GitFork,Menu,SlidersHorizontal,LayoutGrid,List} from 'lucide-react'
-import {Challenge,Thumbnail,Pixel} from './art'
-import {Author,More,Reaction,Dialog,isHidden,type Actions} from './social'
-import {allowed,lineage,link,type Item,type IndexItem,type Data} from './model'
-import {tagsFor,elapsed,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
+import {useState,useEffect,useRef,type ReactNode} from 'react'
+import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
+import {Thumbnail} from './art'
+import {Author,Avatar,More,Reaction,Dialog,isHidden,type Actions} from './social'
+import {allowed,lineage,link,tagsFor,TREND_RANGES,type Item,type IndexItem,type Data,type BoardMeta} from './model'
+import {ago,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
+
 export function Labels({x}:{x:Item}){return <div className="labels">{tagsFor(x).slice(0,3).map(t=><a key={t} href={'/search?tag='+encodeURIComponent(t)}>{t}</a>)}</div>}
-export function Empty({children}:{children:ReactNode}){return <div className="panel blank"><Pixel kind="computer"/>{children}</div>}
-/** Remake count button that opens the contextual lineage panel. */
-export function Remakes({x,items,a}:{x:Item,items:IndexItem[],a:Actions}){
-const [open,O]=useState(false),{sources,remakes,related}=lineage(x,items)
+/** Concise empty state: text and an optional next step, no illustration. */
+export function Empty({children}:{children:ReactNode}){return <div className="blank">{children}</div>}
+
+/** Remake button: opens the lineage panel. `action` shows the word "Remake" (feed rows), otherwise the count. */
+export function Remakes({x,items,a,action}:{x:Item,items:IndexItem[],a:Actions,action?:boolean}){
+const [open,O]=useState(false),{sources,remakes,related}=lineage(x,items),n=remakes.length
 const rows:[string,IndexItem][]=[...sources.map(y=>['Source',y] as [string,IndexItem]),['Current',x],...remakes.map(y=>['Remake',y] as [string,IndexItem]),...related.map(y=>['Related',y] as [string,IndexItem])]
-return <><button onClick={()=>O(true)} aria-label={remakes.length+' remakes'}><GitFork/>{remakes.length} <span>Remake{remakes.length===1?'':'s'}</span></button>
-{open&&<Dialog close={()=>O(false)} title="Project lineage">{rows.map(([role,y])=><p key={y.id}>{role} · <a href={link(y)}><b>{y.title}</b> by @{y.user}</a></p>)}{!remakes.length&&<p>Be the first to take this project further.</p>}<div className="row">{allowed(x)&&<a className="primary" href={a.auth(link(x)+'/remake')}>Remake this build</a>}<a className="btn" href={link(x)+'/lineage'}>View full lineage</a></div></Dialog>}</>}
+return <><button className="remake" onClick={()=>O(true)} aria-label={action?'Remake · '+n+' remake'+(n===1?'':'s'):n+' remakes'}>{action?<><RefreshCw aria-hidden="true"/><span>Remake</span></>:<><GitFork aria-hidden="true"/>{n} <span>Remake{n===1?'':'s'}</span></>}</button>
+{open&&<Dialog close={()=>O(false)} title="Project lineage">{rows.map(([role,y])=><p key={y.id} className="lineage-row"><span className="muted">{role}</span><a href={link(y)}><b>{y.title}</b> by @{y.user}</a></p>)}{!n&&<p className="muted">Be the first to take this project further.</p>}<div className="row">{allowed(x)&&<a className="primary" href={a.auth(link(x)+'/remake')}>Remake this build</a>}<a className="btn" href={link(x)+'/lineage'}>View full lineage</a></div></Dialog>}</>}
+
+/**
+ * One project in a feed. The whole row opens the project page (the title link stretches over it);
+ * the byline links and the action buttons sit above that link and never navigate by accident.
+ */
 export function Post({x,a,items,votes,replies,extra}:{x:Item,a:Actions,items:IndexItem[],votes:number,replies:number,extra?:ReactNode}){
-const [expand,E]=useState(false),[reveal,R]=useState(false),path=link(x)
-if(!reveal&&isHidden(a,x.user))return <div className="panel">Post hidden · You muted or blocked this creator. <button onClick={()=>R(true)}>Show post</button></div>
-return <article className="post"><div className="credit"><a className={'community '+x.community} href={'/'+x.community}>m/{x.community}</a><Author user={x.user}/><time dateTime={new Date(x.date).toISOString()}>· {elapsed(x.date)}</time><More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'}/></div>
-<div className="story"><a className="thumb" href={path} tabIndex={-1} aria-label={x.title}><Thumbnail x={x}/></a><div><a href={path} className="storylink"><h2>{x.title}</h2><p className={expand?'expanded':''}>{x.summary}</p></a>{x.summary.length>130&&<button className="expand" onClick={()=>E(!expand)}>{expand?'Less':'Read more'}</button>}<Labels x={x}/></div></div>
-<div className="interact"><Reaction a={a} id={x.id} count={votes}/><a href={path+'?comments=1#discussion'} aria-label={replies+' replies'}><MessageCircle/>{replies} <span>{replies===1?'Reply':'Replies'}</span></a>{!x.topic&&<Remakes a={a} x={x} items={items}/>}<Reaction kind="save" a={a} id={x.id}/></div>{extra}</article>}
-export default function Board({d,a}:{d:Data,a:Actions}){
-const [mode,V]=useState<string>(()=>localStorage.density||'standard'),[filters,F]=useState(false)
+const [reveal,R]=useState(false),path=link(x)
+if(!reveal&&isHidden(a,x.user))return <div className="post hidden-post">Post hidden · You muted or blocked this creator. <button onClick={()=>R(true)}>Show post</button></div>
+return <article className="post">
+<a className="thumb" href={path} tabIndex={-1} aria-hidden="true"><Thumbnail x={x}/></a>
+<div className="post-main">
+<h2 className="post-title"><a href={path}>{x.title}</a></h2>
+<div className="byline"><Avatar user={x.user} size={34}/><p className="meta"><span>by <a href={'/profile/'+x.user}>{x.user}</a></span><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><p className="excerpt">{x.summary}</p></div>
+<div className="actions"><Reaction a={a} id={x.id} count={votes}/><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{replies}</span></a><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}<More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'} x={x}/></div>
+{extra}</div></article>}
+
+/** Feed presentation: compact list rows or an image grid. Stored per browser. */
+type View='list'|'grid'
+function storedView():View{try{const v=localStorage.feedView||(localStorage.density==='gallery'?'grid':'');return v==='grid'?'grid':'list'}catch{return 'list'}}
+
+/** The element that scrolls the feed: the feed pane on desktop, the window on small screens. */
+const scroller=(el:HTMLElement|null)=>el&&getComputedStyle(el).overflowY!=='visible'?el:null
+
+/** Remembers the feed position per URL and restores it after Back, or after a sign-in prompt sent the visitor away. */
+function useFeedPosition(feed:React.RefObject<HTMLDivElement|null>){
+  useEffect(()=>{
+    const here=()=>location.pathname+location.search,key=()=>'feed:'+here(),el=scroller(feed.current)
+    const nav=(performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined)?.type
+    const returning=nav==='back_forward'||sessionStorage.restoreFeed===here()
+    sessionStorage.removeItem('restoreFeed')
+    if(returning){const y=Number(sessionStorage[key()]||0);if(el)el.scrollTop=y;else scrollTo(0,y)}
+    else{const match=location.hash.match(/^#more-(\d+)$/);if(match){const post=feed.current?.querySelectorAll<HTMLElement>('.posts > *')[Number(match[1])];post?.scrollIntoView({block:'start'});post?.querySelector<HTMLElement>('.post-title a')?.focus({preventScroll:true})}}
+    const store=()=>{const s=scroller(feed.current);sessionStorage[key()]=String(s?s.scrollTop:scrollY)}
+    window.addEventListener('pagehide',store);return()=>window.removeEventListener('pagehide',store)},[feed])}
+
+export default function Board({d,a,reload}:{d:Data,a:Actions,reload:()=>Promise<unknown>}){
+const [view,V]=useState<View>(storedView),[filters,F]=useState(false),[discover,X]=useState(false),[loading,L]=useState(false)
+const feed=useRef<HTMLDivElement>(null),more=useRef<HTMLButtonElement>(null),busy=useRef(false),tried=useRef(0)
 const board=d.board!,index=board.index,p=new URLSearchParams(location.search),page=location.pathname.slice(1),c=['software','hardware'].includes(page)?page:'',sort=p.get('sort')||'Hot',q=p.get('q')||p.get('tag')
-const chips=[...p].filter(([k,v])=>v&&!HIDDEN_PARAMS.includes(k))
-const softwareLists=[{title:'Open for adoption',show:'Open for Adoption',list:index.filter(x=>x.community==='software'&&x.status==='Open for Adoption')},{title:'Contributors needed',show:'Looking for Contributors',list:index.filter(x=>x.community==='software'&&/contributor|maintainer/i.test(x.status))},{title:'Popular repositories',show:'Repositories',list:index.filter(x=>x.community==='software'&&x.repo)}].filter(s=>s.list.length>0)
-const devices=Object.entries(index.filter(x=>x.community==='hardware'&&x.original).reduce((m,x)=>{let k=x.original.trim().replace(/^./,ch=>ch.toUpperCase());m[k]=(m[k]||0)+1;return m},{} as Record<string,number>)).sort((p,q)=>q[1]-p[1]).slice(0,5)
-function href(key:string,val:string){let query=new URLSearchParams(p);query.delete('limit');if(val)query.set(key,val);else query.delete(key);if(key==='sort')query.delete('days');return '?'+query}
-useEffect(()=>{let key='position'+location.href;if((performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type==='back_forward')scrollTo(0,Number(sessionStorage[key]||0));function store(){sessionStorage[key]=String(scrollY)}window.addEventListener('pagehide',store);return()=>window.removeEventListener('pagehide',store)},[])
-let side=<><section className="challenge"><Challenge/><div><b>Community challenge</b><h2>Second life for old PCs</h2><p>Give a retired computer a new job with salvaged parts or lightweight software.</p><a href="/search?q=Linux" className="btn">Explore Linux builds</a></div></section>
-<section className="popular"><h3>{c==='software'?'Trending technologies':c?'Popular materials':'Popular tags'}</h3>{board.popular.map(([t,n])=><a key={t} href={'/search?tag='+encodeURIComponent(t)}><b>#</b>{t}<small>{n}</small></a>)}</section>
-{c==='software'&&softwareLists.map(({title,list,show})=><section className="popular" key={title}><h3>{title}</h3>{list.slice(0,4).map(x=><a key={x.id} href={link(x)}>{x.title}<small>@{x.user}</small></a>)}<a className="more-link" href={'/software?show='+encodeURIComponent(show)}>See all</a></section>)}
-{c==='hardware'&&devices.length>0&&<section className="popular"><h3>Frequently repurposed</h3>{devices.map(([t,n])=><a key={t} href={'/search?q='+encodeURIComponent(t)}>{t}<small>{n}</small></a>)}</section>}
-<section className="popular"><h3>{c==='hardware'?'What can I make?':'Maker resources'}</h3>{c==='hardware'&&<p className="note">List the parts you have and find builds that use them.</p>}<a href="/discover">What can I make?</a><a href={a.auth('/inventory')}>My materials inventory</a><a href="/workshop">Workshop discussions</a><a href="/impact">Community impact</a></section></>
-return <div className="columns"><div className="stream"><div className="destinations">{['Home','Software','Hardware'].map((label,i)=>{let k=i?label.toLowerCase():'';return <a key={label} href={'/'+k+(sort==='Hot'?'':'?sort='+encodeURIComponent(sort)+(p.get('days')?'&days='+p.get('days'):''))} aria-current={page===k?'page':undefined}>{[<Home key="h"/>,<Code2 key="s"/>,<Cpu key="c"/>][i]}{label}</a>})}</div>
-{(q||page==='explore'||page==='search')&&<><h1>{q?'Results for “'+q+'”':'Explore projects'}</h1><div className="row">{board.makers.map(u=><Author key={u} user={u}/>)}</div></>}
-<div className="sorting">{TOOLBAR_SORTS.map(k=><a key={k} href={href('sort',k)} aria-current={sort===k?'true':undefined}>{k}</a>)}<button aria-label="Feed filters" onClick={()=>F(true)}><SlidersHorizontal/></button><button aria-label={'View: '+mode+'. Change feed density'} title={'View: '+mode} onClick={()=>{let v=mode==='standard'?'compact':mode==='compact'?'gallery':'standard';localStorage.density=v;V(v)}}>{mode==='standard'?<Menu/>:mode==='compact'?<List/>:<LayoutGrid/>}</button></div>
-{sort==='Top'&&<div className="period">{PERIODS.map(([t,days])=><a className={(p.get('days')||'')===days?'active':''} aria-current={(p.get('days')||'')===days?'true':undefined} href={href('days',days)} key={t}>{t}</a>)}</div>}
-{chips.length>0&&<div className="period">{chips.map(([k,v])=><a key={k} href={href(k,'')}>{k} · {v} ×</a>)}<a href={location.pathname}>Reset</a></div>}
-{filters&&<Dialog title="Feed filters" close={()=>F(false)}><form onSubmit={e=>{e.preventDefault();const params=new URLSearchParams();for(let [k,v] of new FormData(e.currentTarget))if(v)params.set(k,String(v));location.search=params.toString()||'?'}}>{['tag','q','days'].map(k=><input type="hidden" key={k} name={k} value={p.get(k)||''}/>)}{[['sort',...Object.keys(SORTS)],['show','',...VIEW_OPTIONS],...(!c?[['community','','software','hardware']]:[])].map(([k,...options])=><label key={k}>{k}<select name={k} defaultValue={p.get(k)||options[0]}>{options.map(t=><option key={t} value={t}>{t||'All'}</option>)}</select></label>)}<div className="fields">{FILTER_FIELDS.map(k=><label key={k}>{k}<input name={k} defaultValue={p.get(k)||''}/></label>)}</div><button className="primary">Apply filters</button> <a href={location.pathname}>Reset</a></form></Dialog>}
-<div className={'posts '+mode}>{d.items.map(x=><Post x={x} key={x.id} a={a} items={index} {...board.metrics[x.id]}/>)}</div>
-{!d.items.length&&<Empty><h2>No builds found for this search.</h2><a href="/">Remove filters</a> · <a href={a.auth('/workshop/create'+(c?'?community='+c:''))}>Ask the community</a></Empty>}
-{board.total>d.items.length&&d.items.length<500&&<a className="btn load" href={href('limit',String(d.items.length+12))+'#more'}>Load more</a>}</div>
-<div className="rail">{side}{c&&<section className="row"><button className="primary" onClick={()=>a.act('join',c)}>{a.has('join',c)?'Leave':'Join'} m/{c}</button><button onClick={()=>a.act('mute',c)}>{a.has('mute',c)?'Unmute':'Mute'}</button></section>}</div></div>}
+const chips=[...p].filter(([k,v])=>v&&!HIDDEN_PARAMS.includes(k)),hasMore=board.total>d.items.length&&d.items.length<500
+function href(key:string,val:string){let query=new URLSearchParams(p);query.delete('limit');if(val)query.set(key,val);else query.delete(key);if(key==='sort')query.delete('days');const s=query.toString();return location.pathname+(s?'?'+s:'')}
+function choose(v:View){V(v);try{localStorage.feedView=v}catch{}}
+useFeedPosition(feed)
+// Load the next page in place: the URL keeps the new limit, so Back and reload return to the same depth.
+async function loadMore(auto=false){if(busy.current||!hasMore||(auto&&tried.current>=d.items.length))return;tried.current=d.items.length;busy.current=true;L(true);const u=new URL(location.href);u.searchParams.set('limit',String(d.items.length+12));u.hash='';history.replaceState(history.state,'',u);try{await reload()}finally{busy.current=false;L(false)}}
+useEffect(()=>{const el=more.current;if(!el||!('IntersectionObserver' in window))return;const o=new IntersectionObserver(e=>{if(e[0]?.isIntersecting)void loadMore(true)},{rootMargin:'600px 0px'});o.observe(el);return()=>o.disconnect()})
+const softwareLinks:[string,string][]=[['Open for adoption','Open for Adoption'],['Contributors needed','Looking for Contributors'],['Repositories','Repositories']]
+return <div className="split board">
+<section className="feed-column" aria-label="Projects">
+<div className="toolbar">
+<nav className="sorts" aria-label="Sort projects">{TOOLBAR_SORTS.map(k=><a key={k} href={href('sort',k==='Hot'?'':k)} aria-current={sort===k?'page':undefined}>{k}</a>)}</nav>
+{sort==='Top'&&<label className="range"><span className="sr-only">Time range</span><select value={p.get('days')||''} onChange={e=>{location.href=href('days',e.target.value)}}>{PERIODS.map(([t,days])=><option key={t} value={days}>{t}</option>)}</select></label>}
+<div className="view-controls">
+<button className="icon discover-toggle" aria-label="Trending topics and questions" onClick={()=>X(true)}><Compass/></button>
+<button className="icon" aria-label="Feed filters" onClick={()=>F(true)}><SlidersHorizontal/></button>
+<button className="icon" aria-label="List view" aria-pressed={view==='list'} onClick={()=>choose('list')}><List/></button>
+<button className="icon" aria-label="Grid view" aria-pressed={view==='grid'} onClick={()=>choose('grid')}><LayoutGrid/></button>
+</div></div>
+<div className="feed" ref={feed} tabIndex={0} aria-label="Project feed" aria-busy={loading}>
+{c&&<div className="feed-head"><div><h1>m/{c}</h1><p className="muted">{c==='software'?'Abandoned code, revived and maintained.':'Discarded hardware, rebuilt for a new job.'}</p>
+<p className="quick">{c==='software'?softwareLinks.map(([label,show])=><a key={show} href={href('show',show)}>{label}</a>):<><a href="/discover">What can I make?</a><a href={a.auth('/inventory')}>My materials</a><a href="/materials">All materials</a></>}</p></div>
+<div className="row"><button className={a.has('join',c)?'btn':'primary'} onClick={()=>a.act('join',c)}>{a.has('join',c)?'Joined':'Join'}</button><button className="btn" onClick={()=>a.act('mute',c)}>{a.has('mute',c)?'Unmute':'Mute'}</button></div></div>}
+{(q||page==='explore'||page==='search')&&<div className="feed-head"><div><h1>{q?'Results for “'+q+'”':'Explore projects'}</h1>{board.makers.length>0&&<div className="makers">{board.makers.map(u=><Author key={u} user={u}/>)}</div>}</div></div>}
+{chips.length>0&&<div className="chips">{chips.map(([k,v])=><a key={k} href={href(k,'')} aria-label={'Remove filter '+k+' '+v}>{k}: {v} ×</a>)}<a href={location.pathname}>Reset</a></div>}
+<div className={'posts '+view}>{d.items.map(x=><Post x={x} key={x.id} a={a} items={index} {...board.metrics[x.id]}/>)}</div>
+{!d.items.length&&<Empty><p>No projects match this view.</p><p><a href={location.pathname}>Clear filters</a> · <a href={a.auth('/workshop/create'+(c?'?community='+c:''))}>Ask the community</a></p></Empty>}
+{hasMore&&<button ref={more} className="load" onClick={()=>void loadMore()} disabled={loading}>{loading?'Loading…':'Load more'}</button>}
+{loading&&<div className={'posts '+view} aria-hidden="true">{[0,1,2].map(i=><div key={i} className="post skeleton-post"><span className="thumb"/><span><i/><i/><i/></span></div>)}</div>}
+</div></section>
+<aside className="discovery" aria-label="Discover"><Discovery board={board} a={a}/></aside>
+{filters&&<Dialog title="Feed filters" close={()=>F(false)}><form onSubmit={e=>{e.preventDefault();const params=new URLSearchParams();for(let [k,v] of new FormData(e.currentTarget))if(v)params.set(k,String(v));location.search=params.toString()||'?'}}>{['tag','q','days'].map(k=><input type="hidden" key={k} name={k} value={p.get(k)||''}/>)}{[['sort',...Object.keys(SORTS)],['show','',...VIEW_OPTIONS],...(!c?[['community','','software','hardware']]:[])].map(([k,...options])=><label key={k}>{k}<select name={k} defaultValue={p.get(k)||options[0]}>{options.map(t=><option key={t} value={t}>{t||'All'}</option>)}</select></label>)}<div className="fields">{FILTER_FIELDS.map(k=><label key={k}>{k}<input name={k} defaultValue={p.get(k)||''}/></label>)}</div><div className="row"><button className="primary">Apply filters</button><a className="btn" href={location.pathname}>Reset</a></div></form></Dialog>}
+{discover&&<Dialog title="Discover" close={()=>X(false)}><div className="discovery in-dialog"><Discovery board={board} a={a}/></div></Dialog>}
+</div>}
+
+/** Right sidebar on feed pages: Trending topics and Needs help. */
+export function Discovery({board,a}:{board:BoardMeta,a:Actions}){return <><TrendingTopics trending={board.trending}/><NeedsHelp board={board} a={a}/></>}
+
+function TrendingTopics({trending}:{trending:BoardMeta['trending']}){
+  const [range,S]=useState(()=>{try{const r=localStorage.trendRange;return TREND_RANGES.some(([,d])=>d===r)?r:'7'}catch{return '7'}})
+  const list=trending?.[range]||[]
+  return <section className="trending" aria-labelledby="trending-title"><h2 id="trending-title">Trending topics</h2>
+  <label className="range"><span className="sr-only">Trending period</span><select value={range} onChange={e=>{S(e.target.value);try{localStorage.trendRange=e.target.value}catch{}}}>{TREND_RANGES.map(([t,d])=><option key={t} value={d}>{t}</option>)}</select></label>
+  {list.length?<ol className="topics">{list.map(([t,n],i)=><li key={t}><a href={'/search?tag='+encodeURIComponent(t)}><span className="rank">{i+1}</span><span className="topic">{t}</span><span className="uses">{n.toLocaleString()} {n===1?'post':'posts'}</span></a></li>)}</ol>:<p className="muted empty-side">No new projects in this period.</p>}
+  <a className="see-all" href="/topics">Browse all topics<ArrowRight aria-hidden="true"/></a></section>}
+
+function NeedsHelp({board,a}:{board:BoardMeta,a:Actions}){
+  const list=board.questions||[]
+  return <section className="needs-help" aria-labelledby="help-title"><h2 id="help-title">Needs help</h2>
+  {list.length?<ul className="questions">{list.map(x=><li key={x.id}><Avatar user={x.user} size={36}/><div><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time></p>
+  <a className="question" href={link(x)}>{x.title}</a>
+  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{x.replies} {x.replies===1?'reply':'replies'}</a><a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a></p></div></li>)}</ul>
+  :<p className="muted empty-side">No open questions right now.</p>}
+  <a className="see-all" href="/?sort=Needs+help">See all questions<ArrowRight aria-hidden="true"/></a></section>}

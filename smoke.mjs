@@ -20,7 +20,7 @@ for (let width of [1440, 390]) {
     "/compare/1?q=11",
   ]) {
     await p.goto("http://127.0.0.1:3000" + route);
-    await p.waitForSelector("footer", { timeout: 4000 });
+    await p.waitForSelector(".topbar .finder input", { timeout: 4000 });
     console.log(
       width,
       route,

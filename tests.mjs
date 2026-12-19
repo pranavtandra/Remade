@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { safeNext, authNext } from "./lib/redirect.ts";
 import {
   blank,
   coverage,
@@ -17,6 +18,9 @@ import {
   impact,
   remaining,
   score,
+  trendingTopics,
+  openQuestions,
+  TREND_RANGES,
   trend,
   validParent,
   visible,
@@ -220,4 +224,53 @@ test("A locked post is only offered, and only accepts, types of its own kind", (
   assert.equal(retype(project, "Poll").status, "Revived");
   // New drafts see every type
   assert.ok(typesFor({ ...project, id: "" }).includes("Poll"));
+});
+
+test("redirects stay on this site", () => {
+  for (const bad of ["//evil.example", "/\\evil.example", "https://evil.example/x", "javascript:alert(1)", "/\tx", "",
+    "/.//evil.example", "/..//evil.example", "/a/..//evil.example", "/%2e//evil.example", "/./\\evil.example"])
+    assert.equal(safeNext(bad), "/");
+  assert.equal(safeNext("/build/abc?comments=1#c"), "/build/abc?comments=1#c");
+  const origin = "https://remade.test";
+  assert.equal(authNext("https://remade.test/onboarding?next=/build/x", origin), "/onboarding?next=/build/x");
+  assert.equal(authNext("https://remade.test/auth/callback?next=/onboarding?next=/build/x", origin), "/onboarding?next=/build/x");
+  assert.equal(authNext("https://evil.example/onboarding", origin), "/");
+  assert.equal(authNext("https://remade.test/auth/callback?next=//evil.example", origin), "/");
+  assert.equal(authNext("/settings", origin), "/settings");
+  assert.equal(authNext("https://remade.test/build/x?comments=1#c1", origin), "/build/x?comments=1#c1", "keeps the section anchor");
+  assert.equal(safeNext("/search?q=a\\b"), "/search?q=a\\b", "a backslash in the query is allowed");
+  assert.equal(authNext("https://remade.test/auth/callback?next=/.//evil.example", origin), "/");
+  assert.equal(authNext("http://remade.test/settings", origin), "/", "scheme must match too");
+  assert.equal(authNext("https://remade.test/auth/confirm?next=%2Fcompare%2F1%3Fq%3Da%26b%3Dc", origin), "/compare/1?q=a&b=c");
+});
+
+test("Trending topics rank published project tags per range", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z"), day = 86400000;
+  const item = (id, materials, age, topic = false) => ({ ...blank, id, community: "hardware", materials, category: "", specs: "", topic, date: now - age * day });
+  const t = trendingTopics([
+    item("a", "Laptop fan, Wood", 0.5),
+    item("b", "laptop fan", 3),
+    item("c", "ESP32", 20),
+    item("d", "ESP32", 200),
+    item("e", "ESP32", 300),
+    item("q", "Laptop fan", 0.1, true),
+  ], now);
+  assert.deepEqual(Object.keys(t).sort(), TREND_RANGES.map(([, d]) => d).sort());
+  assert.deepEqual(t["1"], [["Laptop fan", 1], ["Wood", 1]], "today only counts the last 24 hours");
+  assert.deepEqual(t["7"][0], ["Laptop fan", 2], "tags group case-insensitively and keep the first spelling");
+  assert.deepEqual(t["30"].map(([x]) => x), ["Laptop fan", "ESP32", "Wood"]);
+  assert.deepEqual(t[""][0], ["ESP32", 3], "all time counts everything");
+  assert.ok(!t["1"].some(([, n]) => n > 1), "discussions are not counted");
+  assert.ok(Object.values(t).every((r) => r.length <= 5));
+});
+
+test("Open questions: unresolved, unanswered first, hidden creators skipped", () => {
+  const q = (id, user, date) => ({ ...blank, id, user, title: id, topic: true, date });
+  const items = [q("old", "ann", 1), q("new", "bob", 5), q("answered", "cat", 9), q("solved", "dan", 10), q("muted", "eve", 11), { ...blank, id: "proj", user: "ann", date: 12 }];
+  const metrics = { answered: { replies: 2 }, old: { replies: 0 } };
+  const events = [{ kind: "accepted", target: "solved" }];
+  const out = openQuestions(items, metrics, events, (u) => u === "eve");
+  assert.deepEqual(out.map((x) => x.id), ["new", "old", "answered"]);
+  assert.deepEqual(out.map((x) => x.replies), [0, 0, 2]);
+  assert.equal(openQuestions(items, metrics, events, () => false, 1).length, 1);
 });
