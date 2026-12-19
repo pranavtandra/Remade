@@ -65,9 +65,9 @@ await photo(scheme)
 let v=(await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations
 console.log(scheme,JSON.stringify(v.map(x=>[x.id,x.nodes[0].target,x.nodes[0].failureSummary])).slice(0,950))}
 await goto('/build/1')
-const vote=page.locator('.actions .vote')
+const vote=page.locator('.post .vote')
 await vote.click()
-await page.waitForSelector('.actions .vote[aria-pressed=true]:enabled')
+await page.waitForSelector('.post .vote[aria-pressed=true]:enabled')
 await page.reload()
 assert.equal(await vote.getAttribute('aria-pressed'),'true')
 await page.locator('.replybox textarea').fill('Persistent **markdown** reply')

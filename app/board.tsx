@@ -24,12 +24,15 @@ export function Post({x,a,items,votes,replies,extra}:{x:Item,a:Actions,items:Ind
 const [reveal,R]=useState(false),path=link(x)
 if(!reveal&&isHidden(a,x.user))return <div className="post hidden-post">Post hidden · You muted or blocked this creator. <button onClick={()=>R(true)}>Show post</button></div>
 return <article className="post">
+<div className="vote-col"><Reaction a={a} id={x.id} count={votes}/></div>
 <a className="thumb" href={path} tabIndex={-1} aria-hidden="true"><Thumbnail x={x}/></a>
 <div className="post-main">
+<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'} x={x}/></div>
 <h2 className="post-title"><a href={path}>{x.title}</a></h2>
-<div className="byline"><Avatar user={x.user} size={34}/><p className="meta"><span>by <a href={'/profile/'+x.user}>{x.user}</a></span><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><p className="excerpt">{x.summary}</p></div>
-<div className="actions"><Reaction a={a} id={x.id} count={votes}/><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{replies}</span></a><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}<More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'} x={x}/></div>
-{extra}</div></article>}
+{x.summary&&<p className="excerpt">{x.summary}</p>}
+{extra&&<div className="post-extra">{extra}</div>}
+<div className="actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{replies}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
+</div></article>}
 
 /** Feed presentation: compact list rows or an image grid. Stored per browser. */
 type View='list'|'grid'
