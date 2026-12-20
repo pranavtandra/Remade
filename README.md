@@ -46,7 +46,7 @@ Run `npm test`, `npx tsc --noEmit`, `npm run lint` (targeted Biome rules) and `n
 
 ## Limitations
 
-This is a local hackathon prototype. The hosted adapter needs live verification, token refresh, rate limiting, upload hardening, normalized storage, authorization review and load testing before public use. Public feed data and inline images are fetched together. In demo mode, drafts live in browser storage. Supabase mode adds server drafts, Storage, Realtime, OAuth and password recovery. There is no database vector index, private GitHub import or automated moderation. Hardware metadata is grouped per build. Task interest, activity histories, contribution counts, profile fields and impact metrics are simplified. Licenses and physical implementation claims require human verification. Public deployment needs additional work on storage, auditing and access controls.
+This is a local hackathon prototype. The Supabase backend needs live verification, token refresh, rate limiting, upload hardening, normalized storage, authorization review and load testing before public use. Public feed data and inline images are fetched together. In demo mode, drafts live in browser storage. Supabase mode adds server drafts, Storage, Realtime, OAuth and password recovery. There is no database vector index, private GitHub import or automated moderation. Hardware metadata is grouped per build. Task interest, activity histories, contribution counts, profile fields and impact metrics are simplified. Licenses and physical implementation claims require human verification. Public deployment needs additional work on storage, auditing and access controls.
 
 ## Deployment and verification
 

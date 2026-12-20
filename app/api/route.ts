@@ -35,8 +35,8 @@ export async function POST(req: Request) {
   let config;
   try {
     config = runtimeBackend();
-  } catch {
-    return unavailable("configuration");
+  } catch (e) {
+    return unavailable("configuration", e);
   }
   if (config.mode === "supabase") {
     let body: unknown;
@@ -48,8 +48,8 @@ export async function POST(req: Request) {
     if (!body || typeof body !== "object") return Response.json({ error: "Invalid request" }, { status: 400 });
     try {
       return await handleSupabase(body as Record<string, unknown>);
-    } catch {
-      return unavailable("request");
+    } catch (e) {
+      return unavailable("request", e);
     }
   }
   let c = await cookies(),

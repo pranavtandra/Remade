@@ -4,6 +4,7 @@
  * loads only what its page shows (bounded queries), never whole tables.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe } from "../supabase/errors";
 import { randomUUID } from "node:crypto";
 import { FILTER_FIELDS, SORTS, type Lookup } from "../../app/board-data";
 import { asCommunity, safeDecode, split, USERNAME_PATTERN, type BoardMeta, type Data, type EventRow, type IndexItem, type Item, type NoticeType, type Question, type Viewer, TREND_RANGES } from "../../app/model";
@@ -126,7 +127,7 @@ async function board(view: View, path: string): Promise<BoardMeta> {
     p_community: scope, p_scoped: !!community, p_sort: sort, p_days: Number(p.get("days")) || 0,
     p_view: p.get("show") || null, p_query: q || null, p_tag: p.get("tag") || null, p_filters: filters, p_limit: limit, p_offset: 0,
   });
-  if (error) throw new Error("Feed unavailable. Please retry.");
+  if (error) throw new Error("Feed unavailable. Please retry.", { cause: error });
   const rows = (ranked || []) as { id: string; total: number }[];
   const shown = rows.map((r) => r.id);
   await view.load(shown);
@@ -149,15 +150,16 @@ async function board(view: View, path: string): Promise<BoardMeta> {
       ? [published("hardware").neq("original_purpose", "").order("published_at", { ascending: false }).limit(60)]
       : [];
   const extraIds = new Set<string>();
-  for (const { data } of await checkedAll(side))
+  for (const { data } of await optional("featured lists", () => checkedAll(side), []))
     for (const r of (data || []) as unknown as ProjectRow[]) extraIds.add(r.id), view.add([r]);
   view.order = shown.filter((id) => view.items.has(id));
 
-  const [{ data: tags }, makers, trending, questions] = await checkedAll([
-    view.sb.rpc("popular_tags", { p_community: scope, p_limit: page === "topics" ? 50 : 6 }),
-    q ? view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8) : Promise.resolve({ data: [] as { username: string }[] }),
-    trendingTopics(view, scope),
-    openQuestions(view, scope),
+  // Sidebar and search extras: a failure here empties that list instead of failing the whole feed.
+  const [tags, makers, trending, questions] = await Promise.all([
+    optional("popular tags", async () => (await view.sb.rpc("popular_tags", { p_community: scope, p_limit: page === "topics" ? 50 : 6 }).throwOnError()).data, []),
+    optional("matching makers", async () => q ? (await view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8).throwOnError()).data : [], []),
+    optional("trending topics", () => trendingTopics(view, scope), noTrending()),
+    optional("open questions", () => openQuestions(view, scope), []),
   ]);
   await view.reactions(shown);
 
@@ -171,15 +173,27 @@ async function board(view: View, path: string): Promise<BoardMeta> {
     total: Number(rows[0]?.total || 0),
     index,
     popular: ((tags || []) as { tag: string; uses: number }[]).map((t) => [t.tag, Number(t.uses)]),
-    makers: ((makers.data || []) as { username: string }[]).map((m) => m.username),
+    makers: ((makers || []) as { username: string }[]).map((m) => m.username),
     trending,
     questions,
   };
 }
 
-/** Trending topics for every sidebar range in one RPC (see 010_discovery.sql). A failure leaves the list empty. */
+const noTrending = (): BoardMeta["trending"] => Object.fromEntries(TREND_RANGES.map(([, days]) => [days, []]));
+
+/** Run a query for an optional list. On failure, log it and show the fallback (usually an empty list). */
+async function optional<T>(label: string, run: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    console.error("[Remade] Optional list unavailable:", label, describe(e));
+    return fallback;
+  }
+}
+
+/** Trending topics for every sidebar range in one RPC (see 010_discovery.sql). Throws on failure. */
 async function trendingTopics(view: View, scope: string | null): Promise<BoardMeta["trending"]> {
-  const out: BoardMeta["trending"] = Object.fromEntries(TREND_RANGES.map(([, days]) => [days, []]));
+  const out = noTrending();
   const { data } = await view.sb.rpc("trending_topics", { p_community: scope, p_limit: 5 }).throwOnError();
   for (const r of (data || []) as { days: number; tag: string; uses: number }[]) out[r.days ? String(r.days) : ""]?.push([r.tag, Number(r.uses)]);
   return out;
@@ -470,7 +484,7 @@ async function checkedAll<T extends readonly unknown[] | []>(queries: T) {
   const results = await Promise.all(queries);
   for (const result of results) {
     if (result && typeof result === "object" && "error" in result && result.error)
-      throw new Error("Database query failed");
+      throw new Error("Database query failed", { cause: result.error });
   }
   return results;
 }

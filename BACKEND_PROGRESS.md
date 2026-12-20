@@ -39,7 +39,7 @@ Deferred code-quality refactors (not bugs):
 - **Auth.** `@supabase/ssr` cookie sessions, `proxy.ts` session refresh, `/auth/callback` and `/auth/confirm` handlers, and the sign-in, sign-up, forgot/reset password, onboarding and settings screens.
 - **Server data layer.** `lib/server/*` returns the existing `Data` contract per page from the normalized tables, using the member's own session. There is no service-role key anywhere.
 - **Mode switch.** When `NEXT_PUBLIC_SUPABASE_URL` and the publishable key are set, `/api` runs in Supabase mode. Production and previews require Supabase. Only local development with ENABLE_DEMO_MODE=true and no Supabase settings can run the SQLite demo. The Blob adapter is retired. The demo integration suite still passes.
-- **Removed.** The old single-row JSONB adapter (`app/cloud.ts`), which used the service-role key. Setting `REMADE_MODE=supabase` without the new variables now returns a clear configuration error.
+- **Removed.** The old single-row JSONB adapter (`app/cloud.ts`), which used the service-role key, and the Vercel Blob adapter (`app/hosted.ts`). `REMADE_MODE` is no longer read; missing or invalid Supabase variables fail the build with a configuration error.
 - **Not tested live.** Nothing has been run against a hosted Supabase project, because none exists and no credentials are available (see "Required from the user").
 
 ### Status

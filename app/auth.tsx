@@ -6,6 +6,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff, GitBranch } from "lucide-react";
 import { createClient } from "../lib/supabase/client";
+import { isOutage } from "../lib/supabase/errors";
 import { safeNext } from "../lib/redirect";
 import type { Viewer } from "./model";
 
@@ -226,7 +227,7 @@ export function ForgotPassword() {
     B(false);
     // The same message is shown whether or not the address has an account.
     if (error && /rate limit|too many/i.test(error.message)) return E(readable(error.message));
-    if (error && (!error.status || error.status >= 500)) return E("Password reset is temporarily unavailable. Please try again.");
+    if (isOutage(error)) return E("Password reset is temporarily unavailable. Please try again.");
     D(true);
   }
   return (

@@ -6,6 +6,7 @@ import { repository } from "../../app/github";
 import { identify } from "../../app/identify";
 import type { Viewer } from "../../app/model";
 import { oauthProviders } from "../supabase/env";
+import { isOutage } from "../supabase/errors";
 import { unavailable } from "../supabase/runtime";
 import { createClient } from "../supabase/server";
 import { isUuid } from "./mapping";
@@ -14,8 +15,7 @@ import { buildView, suggest, type Ctx } from "./views";
 
 async function loadViewer(sb: SupabaseClient): Promise<Viewer | null> {
   const { data, error } = await sb.auth.getClaims();
-  if (error && error.name !== "AuthSessionMissingError" && (!error.status || error.status >= 500))
-    throw new Error("Session unavailable");
+  if (isOutage(error)) throw error;
   const claims = data?.claims;
   if (!claims?.sub) return null;
   const { data: p } = await sb.from("profiles").select("*").eq("id", claims.sub).maybeSingle().throwOnError();
@@ -63,13 +63,13 @@ export async function handleSupabase(p: Record<string, unknown>) {
       if (next) path = next;
     } catch (e) {
       if (e instanceof UserError) return error(e.message, viewer ? 400 : 401);
-      return unavailable("mutation");
+      return unavailable("mutation", e);
     }
   }
   try {
     const view = await buildView(ctx, path);
     return Response.json({ ...view, auth: { mode: "supabase", providers: oauthProviders, ...(viewer ? { viewer } : {}) } });
-  } catch {
-    return unavailable(action ? "refresh" : "view");
+  } catch (e) {
+    return unavailable(action ? "refresh" : "view", e);
   }
 }

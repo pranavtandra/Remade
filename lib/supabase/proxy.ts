@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isOutage } from "./errors";
 import { runtimeBackend, unavailable } from "./runtime";
 
 /**
@@ -12,8 +13,8 @@ export async function updateSession(request: NextRequest) {
   let config;
   try {
     config = runtimeBackend();
-  } catch {
-    return unavailable("configuration");
+  } catch (e) {
+    return unavailable("configuration", e);
   }
   if (config.mode === "demo") return response;
   const { url: supabaseUrl, key: supabaseKey } = config;
@@ -31,10 +32,9 @@ export async function updateSession(request: NextRequest) {
   // Nothing may run between creating the client and this call: it validates and refreshes the token.
   try {
     const { error } = await supabase.auth.getClaims();
-    if (error && error.name !== "AuthSessionMissingError" && (!error.status || error.status >= 500))
-      return unavailable("session");
-  } catch {
-    return unavailable("session");
+    if (isOutage(error)) return unavailable("session", error);
+  } catch (e) {
+    return unavailable("session", e);
   }
   return response;
 }

@@ -91,6 +91,8 @@ for (const name of Object.keys(process.env))
     delete process.env[name];
 let signedIn = false;
 let sessionOffline = false;
+// When set, every request succeeds with an empty result except these RPCs/tables, which return 503.
+let onlyFailing = null;
 const writes = [];
 const id = "11111111-1111-4111-8111-111111111111";
 mock.module("../lib/supabase/server.ts", {
@@ -105,6 +107,8 @@ mock.module("../lib/supabase/server.ts", {
             fetch: async (url, init) => {
               const table = new URL(url).pathname.split("/").pop();
               if (init.method !== "GET") writes.push(table);
+              if (onlyFailing && !onlyFailing.includes(table))
+                return Response.json(init.method === "HEAD" ? null : [], { headers: { "content-range": "0-0/0" } });
               if (table === "profiles") {
                 const row = { id, username: "fixture" };
                 return Response.json(init.method === "GET" ? [row] : row);
@@ -142,11 +146,32 @@ test("production API ignores demo cookies and rejects demo signup", async () => 
   assert.equal(data.demo, false);
   assert.equal((await post({ action: "signup" })).status, 400);
 });
-test("database outage returns a redacted 503 instead of a demo or empty feed", async () => {
-  const response = await post({ path: "/" });
-  assert.equal(response.status, 503);
-  assert.deepEqual(Object.keys(await response.clone().json()), ["error"]);
-  assert.doesNotMatch(await response.text(), /internal-test-detail/);
+test("database outage returns a redacted 503 and logs the cause on the server", async () => {
+  const log = mock.method(console, "error", () => {});
+  try {
+    const response = await post({ path: "/" });
+    assert.equal(response.status, 503);
+    assert.deepEqual(Object.keys(await response.clone().json()), ["error"]);
+    assert.doesNotMatch(await response.text(), /internal-test-detail/);
+    assert.match(log.mock.calls.map((c) => c.arguments.join(" ")).join("\n"), /internal-test-detail/);
+  } finally {
+    log.mock.restore();
+  }
+});
+test("a failing sidebar list leaves it empty instead of failing the feed", async () => {
+  onlyFailing = ["popular_tags", "trending_topics"];
+  const log = mock.method(console, "error", () => {});
+  try {
+    const response = await post({ path: "/" });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.deepEqual(data.board.popular, []);
+    assert.ok(Object.values(data.board.trending).every((list) => list.length === 0));
+    assert.match(log.mock.calls.map((c) => c.arguments.join(" ")).join("\n"), /popular tags/);
+  } finally {
+    onlyFailing = null;
+    log.mock.restore();
+  }
 });
 test("failed secondary membership write cannot return profile success", async () => {
   signedIn = true;

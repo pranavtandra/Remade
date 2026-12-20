@@ -8,6 +8,7 @@ import { z } from "zod";
 import { analyze } from "../../app/analysis";
 import { blank, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
 import { supabaseUrl } from "../supabase/env";
+import { describe } from "../supabase/errors";
 import { friendlyError, isUuid, relationshipKind, splitStepTarget, toColumns } from "./mapping";
 import type { Ctx } from "./views";
 
@@ -122,11 +123,23 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
     if (!isUuid(data)) throw new Error("Missing saved project");
     const kept = new Set(images.map((i) => i.path));
     const previous = old as Existing | null;
-    if (previous) await removeOwnFiles(ctx, previous.images.map((i) => i.storage_path).filter((p) => !kept.has(p ?? undefined)));
+    if (previous) await tidyFiles(ctx, previous.images.map((i) => i.storage_path).filter((p) => !kept.has(p ?? undefined)));
     return data as string;
   } catch (e) {
-    await removeOwnFiles(ctx, uploaded);
+    await tidyFiles(ctx, uploaded);
     throw e;
+  }
+}
+
+/**
+ * Best-effort cleanup once a write has been decided: the post is already saved, deleted or rejected, so a
+ * storage error here is logged and leaves an orphaned file rather than reporting the write as failed.
+ */
+async function tidyFiles(ctx: Ctx, paths: (string | null | undefined)[]) {
+  try {
+    await removeOwnFiles(ctx, paths);
+  } catch (e) {
+    console.error("[Remade] Could not remove unused images:", describe(e));
   }
 }
 
@@ -137,7 +150,7 @@ async function remove(ctx: Ctx, id: unknown) {
   if (!row || row.owner_id !== ctx.viewer!.id) fail("Only the creator can delete this post.");
   const { data: gone } = check(await ctx.sb.from("projects").delete().eq("id", id).select("id"));
   if (!gone?.length) fail("Only the creator can delete this post.");
-  await removeOwnFiles(ctx, row!.images.map((i) => i.storage_path));
+  await tidyFiles(ctx, row!.images.map((i) => i.storage_path));
 }
 
 async function profileId(ctx: Ctx, username: string) {

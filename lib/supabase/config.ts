@@ -43,8 +43,7 @@ export function backend(env: Environment, production = false): Backend {
     local &&
     env.ENABLE_DEMO_MODE === "true" &&
     !url &&
-    !key &&
-    env.REMADE_MODE !== "supabase"
+    !key
   )
     return { mode: "demo" };
 
