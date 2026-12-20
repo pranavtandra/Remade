@@ -5,7 +5,7 @@ Remade runs in one of two modes:
 | Mode | When | Data |
 | --- | --- | --- |
 | **Supabase** | `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set | Real accounts (Supabase Auth) and the normalized Postgres schema in `supabase/migrations/003…010` |
-| **Demo** | Those variables are empty | Local SQLite (or private Vercel Blob when hosted) with fictional seed data. Dev seed data never enters Supabase. |
+| **Demo** | Local development only, with ENABLE_DEMO_MODE=true and all Supabase settings empty | Local SQLite with fictional seed data. Dev seed data never enters Supabase. |
 
 The app never uses the service-role key. Every database call runs as the signed-in member (or anonymously) and is checked by Row Level Security.
 
@@ -31,7 +31,9 @@ NEXT_PUBLIC_AUTH_PROVIDERS=
 
 Leave `NEXT_PUBLIC_AUTH_PROVIDERS` empty until you configure an OAuth provider (step 4).
 
-On Vercel, add the same variables with `vercel env add` or in the dashboard. Add them to Preview and Development only until you choose to go live.
+In Vercel → Remade → Settings → Environment Variables, add both values separately for **Preview** (staging project) and **Production** (production project). Copy the project URL and publishable key from the matching Supabase project’s Connect dialog or API Keys settings. Never use a secret or service-role key. Leave ENABLE_DEMO_MODE unset. Rebuild after configuration changes because Next.js embeds public values at build time. Keep build and runtime values identical. Configuration checks validate format only. They do not contact Supabase.
+
+Local development uses the same settings in .env.local. HTTP is permitted only for local loopback Supabase during development. To use fictional SQLite data instead, clear the URL, publishable key and legacy anon key, set ENABLE_DEMO_MODE=true, then run `npm run dev -- -H 127.0.0.1`. A partial configuration fails closed. The old REMADE_MODE=demo and BLOB_READ_WRITE_TOKEN settings cannot enable demo storage. Production builds and starts require Supabase even on a laptop.
 
 ## 2. Apply the database migrations
 

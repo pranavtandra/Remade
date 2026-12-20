@@ -48,8 +48,8 @@ export default function Page() {
           body: JSON.stringify({path:location.pathname+location.search,...payload,...(["/","/software","/hardware","/explore","/search","/topics"].includes(location.pathname)?{board:location.pathname+location.search}:{})}),
         }),
         d = await res.json();
-      if (d.error) {
-        E(d.error);
+      if (!res.ok || d.error) {
+        E(d.error || "Service temporarily unavailable. Please try again.");
 
         return;
       }
@@ -787,8 +787,9 @@ const node = view();
       counts={{ messages, notices: notices.length }}
       demo={!!demo}
       signOut={async () => {
-        if (supa) await signOut();
-        await request({ action: "logout" });
+        if (supa) {
+          if (!(await signOut())) return E("Could not sign out. Please try again.");
+        } else if (!(await request({ action: "logout" }))) return;
         go("/");
       }}
       error={error && <div role="alert" className="error">{error} <button onClick={() => E("")}>Dismiss</button></div>}

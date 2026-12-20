@@ -48,7 +48,7 @@ class View {
   async load(ids: string[], select = CARD_SELECT) {
     const missing = uniq(ids.filter((id) => isUuid(id) && !this.items.has(id)));
     for (const part of chunk(missing)) {
-      const { data } = await this.sb.from("projects").select(select).in("id", part);
+      const { data } = await this.sb.from("projects").select(select).in("id", part).throwOnError();
       this.add(data as unknown as ProjectRow[]);
     }
   }
@@ -60,17 +60,17 @@ class View {
     const jobs: PromiseLike<unknown>[] = [];
     for (const part of chunk(pids)) {
       jobs.push(this.sb.from("project_votes").select("project_id").eq("user_id", v.id).in("project_id", part)
-        .then(({ data }) => data?.forEach((r) => this.event("vote", v.username, r.project_id))));
+        .throwOnError().then(({ data }) => data?.forEach((r) => this.event("vote", v.username, r.project_id))));
       jobs.push(this.sb.from("bookmarks").select("project_id").eq("user_id", v.id).in("project_id", part)
-        .then(({ data }) => data?.forEach((r) => this.event("save", v.username, r.project_id))));
+        .throwOnError().then(({ data }) => data?.forEach((r) => this.event("save", v.username, r.project_id))));
     }
     for (const part of chunk(cids))
       jobs.push(this.sb.from("comment_votes").select("comment_id").eq("user_id", v.id).in("comment_id", part)
-        .then(({ data }) => data?.forEach((r) => this.event("vote", v.username, r.comment_id))));
+        .throwOnError().then(({ data }) => data?.forEach((r) => this.event("vote", v.username, r.comment_id))));
     if (names.length)
       jobs.push(this.sb.from("follows").select("followee:profiles!follows_followee_id_fkey!inner(username)").eq("follower_id", v.id)
         .in("followee.username", names.slice(0, 200))
-        .then(({ data }) => (data as unknown as { followee: { username: string } }[] | null)?.forEach((r) => this.event("follow", v.username, r.followee.username))));
+        .throwOnError().then(({ data }) => (data as unknown as { followee: { username: string } }[] | null)?.forEach((r) => this.event("follow", v.username, r.followee.username))));
     await Promise.all(jobs);
   }
   list(ids = this.order) {
@@ -83,7 +83,7 @@ async function base(view: View, allNotices: boolean) {
   const v = view.ctx.viewer;
   if (!v) return;
   const me = v.username, sb = view.sb;
-  const [joins, mutes, quiet, blocks, threads, prefs, notices] = await Promise.all([
+  const [joins, mutes, quiet, blocks, threads, prefs, notices] = await checkedAll([
     sb.from("community_memberships").select("community").eq("user_id", v.id),
     sb.from("community_mutes").select("community").eq("user_id", v.id),
     sb.from("user_mutes").select("target:profiles!user_mutes_target_id_fkey(username)").eq("user_id", v.id),
@@ -149,11 +149,11 @@ async function board(view: View, path: string): Promise<BoardMeta> {
       ? [published("hardware").neq("original_purpose", "").order("published_at", { ascending: false }).limit(60)]
       : [];
   const extraIds = new Set<string>();
-  for (const { data } of await Promise.all(side))
+  for (const { data } of await checkedAll(side))
     for (const r of (data || []) as unknown as ProjectRow[]) extraIds.add(r.id), view.add([r]);
   view.order = shown.filter((id) => view.items.has(id));
 
-  const [{ data: tags }, makers, trending, questions] = await Promise.all([
+  const [{ data: tags }, makers, trending, questions] = await checkedAll([
     view.sb.rpc("popular_tags", { p_community: scope, p_limit: page === "topics" ? 50 : 6 }),
     q ? view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8) : Promise.resolve({ data: [] as { username: string }[] }),
     trendingTopics(view, scope),
@@ -180,7 +180,7 @@ async function board(view: View, path: string): Promise<BoardMeta> {
 /** Trending topics for every sidebar range in one RPC (see 010_discovery.sql). A failure leaves the list empty. */
 async function trendingTopics(view: View, scope: string | null): Promise<BoardMeta["trending"]> {
   const out: BoardMeta["trending"] = Object.fromEntries(TREND_RANGES.map(([, days]) => [days, []]));
-  const { data } = await view.sb.rpc("trending_topics", { p_community: scope, p_limit: 5 });
+  const { data } = await view.sb.rpc("trending_topics", { p_community: scope, p_limit: 5 }).throwOnError();
   for (const r of (data || []) as { days: number; tag: string; uses: number }[]) out[r.days ? String(r.days) : ""]?.push([r.tag, Number(r.uses)]);
   return out;
 }
@@ -196,7 +196,7 @@ async function openQuestions(view: View, scope: string | null): Promise<Question
     if (scope) query = query.or("community.eq." + scope + ",cross_post.eq.true");
     return query;
   };
-  const [unanswered, recent] = await Promise.all([
+  const [unanswered, recent] = await checkedAll([
     open().eq("comment_count", 0).order("published_at", { ascending: false }).limit(10),
     open().order("published_at", { ascending: false }).limit(10),
   ]);
@@ -216,10 +216,10 @@ async function relationsAround(view: View, ids: string[]) {
   const ok = ids.filter(isUuid);
   if (!ok.length) return [];
   const list = ok.join(",");
-  const { data: first } = await view.sb.from("project_relationships").select("child_id,parent_id").or(`parent_id.in.(${list}),child_id.in.(${list})`).limit(1000);
+  const { data: first } = await view.sb.from("project_relationships").select("child_id,parent_id").or(`parent_id.in.(${list}),child_id.in.(${list})`).limit(1000).throwOnError();
   const parents = uniq((first || []).filter((r) => ok.includes(r.child_id)).map((r) => r.parent_id));
   const { data: siblings } = parents.length
-    ? await view.sb.from("project_relationships").select("child_id,parent_id").in("parent_id", parents.slice(0, 100)).limit(1000)
+    ? await view.sb.from("project_relationships").select("child_id,parent_id").in("parent_id", parents.slice(0, 100)).limit(1000).throwOnError()
     : { data: [] as { child_id: string; parent_id: string }[] };
   const rels = [...(first || []), ...(siblings || [])] as { child_id: string; parent_id: string }[];
   await view.load(rels.flatMap((r) => [r.parent_id, r.child_id]));
@@ -232,14 +232,14 @@ async function relationsAround(view: View, ids: string[]) {
 // ------------------------------------------------------------------------------------------------
 async function project(view: View, id: string, compareWith?: string) {
   if (!isUuid(id)) return;
-  const { data: row } = await view.sb.from("projects").select(FULL_SELECT).eq("id", id).maybeSingle();
+  const { data: row } = await view.sb.from("projects").select(FULL_SELECT).eq("id", id).maybeSingle().throwOnError();
   if (!row) return;
   const b = row as unknown as ProjectRow;
   view.add([b], true);
   const item = view.items.get(id)!;
   const sb = view.sb;
 
-  const [family, candidates, comments, history, interests, polls, apps, analysis] = await Promise.all([
+  const [family, candidates, comments, history, interests, polls, apps, analysis] = await checkedAll([
     b.kind === "project" ? sb.rpc("project_family", { p_root: id }) : Promise.resolve({ data: [] }),
     b.kind === "project" ? sb.rpc("match_candidates", { p_project: id, p_limit: 60 }) : Promise.resolve({ data: [] }),
     sb.from("comments").select("id,parent_id,body,vote_count,created_at,edited_at,deleted_at,author:profiles!comments_author_id_fkey(username)")
@@ -258,7 +258,7 @@ async function project(view: View, id: string, compareWith?: string) {
 
   // Embeddings for the project and its candidates refine matching when both sides have one.
   const withVectors = [id, ...candidateIds].filter((k) => view.items.has(k));
-  const { data: vectors } = await sb.from("project_analysis").select("project_id,embedding").in("project_id", withVectors.slice(0, 100)).not("embedding", "is", null);
+  const { data: vectors } = await sb.from("project_analysis").select("project_id,embedding").in("project_id", withVectors.slice(0, 100)).not("embedding", "is", null).throwOnError();
   for (const v of (vectors || []) as { project_id: string; embedding: number[] }[]) {
     const x = view.items.get(v.project_id);
     if (x) x.vector = v.embedding;
@@ -283,7 +283,7 @@ async function project(view: View, id: string, compareWith?: string) {
     view.event("application", r.applicant.username, id, r.body, r.status === "pending" ? "" : r.status === "accepted" ? "Accept" : "Decline", Date.parse(r.created_at), r.id);
 
   if (view.ctx.viewer) {
-    const { data: steps } = await sb.from("step_progress").select("step").eq("project_id", id).eq("user_id", view.ctx.viewer.id);
+    const { data: steps } = await sb.from("step_progress").select("step").eq("project_id", id).eq("user_id", view.ctx.viewer.id).throwOnError();
     steps?.forEach((s) => view.event("done", view.me, id + s.step));
   }
   await view.reactions([id, ...view.order], view.events.filter((e) => e.kind === "comment").map((e) => e.id), [item.user]);
@@ -295,11 +295,11 @@ async function project(view: View, id: string, compareWith?: string) {
 async function profile(view: View, name: string) {
   const sb = view.sb;
   if (!USERNAME_PATTERN.test(name)) return;
-  const { data: who } = await sb.from("profiles").select("id,username,bio").ilike("username", like(name)).maybeSingle();
+  const { data: who } = await sb.from("profiles").select("id,username,bio").ilike("username", like(name)).maybeSingle().throwOnError();
   if (!who) return;
   view.users.add(who.username);
   if (who.bio) view.event("bio", who.username, who.username, who.bio);
-  const [{ data: own }, { data: maintained }, { count }] = await Promise.all([
+  const [{ data: own }, { data: maintained }, { count }] = await checkedAll([
     sb.from("projects").select(CARD_SELECT).eq("owner_id", who.id).order("created_at", { ascending: false }).limit(200),
     sb.from("projects").select(CARD_SELECT).eq("maintainer_id", who.id).eq("visibility", "published").limit(100),
     sb.from("follows").select("follower_id", { count: "exact", head: true }).eq("followee_id", who.id),
@@ -314,7 +314,7 @@ async function profile(view: View, name: string) {
 async function bookmarks(view: View) {
   const v = view.ctx.viewer;
   if (!v) return;
-  const { data } = await view.sb.from("bookmarks").select("project_id").eq("user_id", v.id).order("created_at", { ascending: false }).limit(300);
+  const { data } = await view.sb.from("bookmarks").select("project_id").eq("user_id", v.id).order("created_at", { ascending: false }).limit(300).throwOnError();
   await view.load((data || []).map((r) => r.project_id));
   await view.reactions(view.order);
 }
@@ -323,17 +323,17 @@ async function inbox(view: View, other: string, ref: string | null) {
   const v = view.ctx.viewer;
   if (!v) return;
   const sb = view.sb;
-  const { data: mine } = await sb.from("conversation_members").select("conversation_id").eq("user_id", v.id).limit(500);
+  const { data: mine } = await sb.from("conversation_members").select("conversation_id").eq("user_id", v.id).limit(500).throwOnError();
   const convIds = (mine || []).map((m) => m.conversation_id);
   const partner = new Map<string, string>();
   for (const part of chunk(convIds)) {
-    const { data } = await sb.from("conversation_members").select("conversation_id,user:profiles!conversation_members_user_id_fkey(username)").in("conversation_id", part).neq("user_id", v.id);
+    const { data } = await sb.from("conversation_members").select("conversation_id,user:profiles!conversation_members_user_id_fkey(username)").in("conversation_id", part).neq("user_id", v.id).throwOnError();
     for (const m of (data || []) as unknown as { conversation_id: string; user: { username: string } }[]) partner.set(m.conversation_id, m.user.username), view.users.add(m.user.username);
   }
   // Opening a conversation marks it read.
   const open = [...partner].find(([, u]) => u.toLowerCase() === other.toLowerCase())?.[0];
   if (open) {
-    await Promise.all([
+    await checkedAll([
       sb.from("conversation_members").update({ last_read_at: new Date().toISOString() }).eq("conversation_id", open).eq("user_id", v.id),
       sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("recipient_id", v.id).eq("type", "message").eq("link", "/messages/" + partner.get(open)).is("read_at", null),
     ]);
@@ -341,7 +341,7 @@ async function inbox(view: View, other: string, ref: string | null) {
   const refs = new Set<string>();
   if (convIds.length) {
     const { data } = await sb.from("messages").select("id,conversation_id,body,project_id,created_at,sender:profiles!messages_sender_id_fkey(username)")
-      .in("conversation_id", convIds.slice(0, 200)).order("created_at", { ascending: false }).limit(400);
+      .in("conversation_id", convIds.slice(0, 200)).order("created_at", { ascending: false }).limit(400).throwOnError();
     for (const m of (data || []) as unknown as { id: string; conversation_id: string; body: string; project_id: string | null; created_at: string; sender: { username: string } }[]) {
       const them = partner.get(m.conversation_id) || "";
       const fromMe = m.sender.username === v.username;
@@ -349,7 +349,7 @@ async function inbox(view: View, other: string, ref: string | null) {
       if (m.project_id) refs.add(m.project_id);
     }
   }
-  const { data: own } = await sb.from("projects").select(CARD_SELECT).eq("owner_id", v.id).eq("visibility", "published").eq("kind", "project").order("published_at", { ascending: false }).limit(100);
+  const { data: own } = await sb.from("projects").select(CARD_SELECT).eq("owner_id", v.id).eq("visibility", "published").eq("kind", "project").order("published_at", { ascending: false }).limit(100).throwOnError();
   view.add(own as unknown as ProjectRow[]);
   await view.load([...refs, ...(ref ? [ref] : [])]);
 }
@@ -358,29 +358,29 @@ async function inventory(view: View) {
   const v = view.ctx.viewer;
   const sb = view.sb;
   if (v) {
-    const { data: items } = await sb.from("inventory_items").select("id,name,quantity,created_at").order("created_at", { ascending: false }).limit(500);
+    const { data: items } = await sb.from("inventory_items").select("id,name,quantity,created_at").order("created_at", { ascending: false }).limit(500).throwOnError();
     for (const i of items || []) view.event("inventory", v.username, i.id, i.name, String(i.quantity), Date.parse(i.created_at));
     const ids = (items || []).map((i) => i.id);
     for (const part of chunk(ids)) {
-      const { data: uses } = await sb.from("inventory_uses").select("item_id,project_id,quantity,created_at").in("item_id", part);
+      const { data: uses } = await sb.from("inventory_uses").select("item_id,project_id,quantity,created_at").in("item_id", part).throwOnError();
       for (const u of uses || []) view.event("use", v.username, u.item_id, String(u.quantity), u.project_id, Date.parse(u.created_at));
     }
-    const { data: own } = await sb.from("projects").select(CARD_SELECT).eq("owner_id", v.id).eq("community", "hardware").eq("kind", "project").eq("status", "Completed").limit(200);
+    const { data: own } = await sb.from("projects").select(CARD_SELECT).eq("owner_id", v.id).eq("community", "hardware").eq("kind", "project").eq("status", "Completed").limit(200).throwOnError();
     view.add(own as unknown as ProjectRow[]);
   }
-  const { data: builds } = await sb.from("projects").select(CARD_SELECT).eq("visibility", "published").eq("community", "hardware").eq("kind", "project").neq("materials", "").order("vote_count", { ascending: false }).limit(300);
+  const { data: builds } = await sb.from("projects").select(CARD_SELECT).eq("visibility", "published").eq("community", "hardware").eq("kind", "project").neq("materials", "").order("vote_count", { ascending: false }).limit(300).throwOnError();
   view.add(builds as unknown as ProjectRow[]);
 }
 
 async function listing(view: View, page: string, id: string) {
   const sb = view.sb;
   const published = () => sb.from("projects").select(CARD_SELECT).eq("visibility", "published");
-  if (page === "workshop") view.add((await published().eq("kind", "discussion").order("published_at", { ascending: false }).limit(60)).data as unknown as ProjectRow[]);
-  else if (page === "materials" && !id) view.add((await published().eq("community", "hardware").eq("kind", "project").neq("materials", "").limit(500)).data as unknown as ProjectRow[]);
-  else if (page === "materials") view.add((await published().eq("kind", "project").ilike("materials", "%" + like(safeDecode(id).slice(0, 100)) + "%").limit(60)).data as unknown as ProjectRow[]);
+  if (page === "workshop") view.add((await published().eq("kind", "discussion").order("published_at", { ascending: false }).limit(60).throwOnError()).data as unknown as ProjectRow[]);
+  else if (page === "materials" && !id) view.add((await published().eq("community", "hardware").eq("kind", "project").neq("materials", "").limit(500).throwOnError()).data as unknown as ProjectRow[]);
+  else if (page === "materials") view.add((await published().eq("kind", "project").ilike("materials", "%" + like(safeDecode(id).slice(0, 100)) + "%").limit(60).throwOnError()).data as unknown as ProjectRow[]);
   else if (page === "impact") {
-    view.add((await published().eq("kind", "project").order("published_at", { ascending: false }).limit(2000)).data as unknown as ProjectRow[]);
-    const { data } = await sb.from("task_interests").select("project_id,user:profiles!task_interests_user_id_fkey(username)").limit(5000);
+    view.add((await published().eq("kind", "project").order("published_at", { ascending: false }).limit(2000).throwOnError()).data as unknown as ProjectRow[]);
+    const { data } = await sb.from("task_interests").select("project_id,user:profiles!task_interests_user_id_fkey(username)").limit(5000).throwOnError();
     for (const t of (data || []) as unknown as { project_id: string; user: { username: string } }[]) view.event("interest", t.user.username, t.project_id);
   }
   await view.reactions(view.order);
@@ -391,7 +391,7 @@ async function sources(view: View, params: URLSearchParams, combine: boolean) {
   const ids = split(params.get("parents") || "").filter(isUuid).slice(0, 10);
   await view.load(ids, FULL_SELECT);
   if (combine) {
-    const { data } = await view.sb.from("projects").select(FULL_SELECT).eq("visibility", "published").eq("kind", "project").eq("permission", "Allowed").neq("license", "No remakes").order("vote_count", { ascending: false }).limit(60);
+    const { data } = await view.sb.from("projects").select(FULL_SELECT).eq("visibility", "published").eq("kind", "project").eq("permission", "Allowed").neq("license", "No remakes").order("vote_count", { ascending: false }).limit(60).throwOnError();
     view.add(data as unknown as ProjectRow[]);
   }
 }
@@ -422,7 +422,7 @@ export async function buildView(ctx: Ctx, path: string): Promise<Data> {
   const usernames = uniq([...view.users, ...items.map((x) => x.maintainer)].filter(Boolean));
   const profiles: Data["profiles"] = {};
   for (const part of chunk(usernames)) {
-    const { data } = await ctx.sb.from("profiles").select("username,display_name,avatar_url").in("username", part);
+    const { data } = await ctx.sb.from("profiles").select("username,display_name,avatar_url").in("username", part).throwOnError();
     for (const p of data || []) profiles[p.username] = { name: p.display_name, avatar: p.avatar_url };
   }
   return {
@@ -443,7 +443,7 @@ export async function suggest(ctx: Ctx, term: string): Promise<Lookup[]> {
   const q = term.trim().slice(0, 100), sb = ctx.sb, pattern = "%" + like(q) + "%";
   const n = q ? 3 : 2;
   const titles = (kind: string) => sb.from("projects").select("id,title,kind").eq("visibility", "published").eq("kind", kind).ilike("title", pattern).order("vote_count", { ascending: false }).limit(n);
-  const [projects, discussions, makers, tags, materials, repos] = await Promise.all([
+  const [projects, discussions, makers, tags, materials, repos] = await checkedAll([
     titles("project"),
     titles("discussion"),
     sb.from("profiles").select("username").ilike("username", pattern).limit(n),
@@ -462,4 +462,15 @@ export async function suggest(ctx: Ctx, term: string): Promise<Lookup[]> {
     ...(repos.data || []).map((r) => ({ title: r.repo_url, href: "/build/" + r.id, group: "Repositories" })),
   ];
   return out;
+}
+
+// Supabase resolves failed PostgREST requests with an error field. Preserve
+// optional empty results, but never render a partial batch as a successful view.
+async function checkedAll<T extends readonly unknown[] | []>(queries: T) {
+  const results = await Promise.all(queries);
+  for (const result of results) {
+    if (result && typeof result === "object" && "error" in result && result.error)
+      throw new Error("Database query failed");
+  }
+  return results;
 }

@@ -153,8 +153,8 @@ export function SignUp({ providers }: { providers: string[] }) {
     A(null);
     if (!form.username || usernameProblem(form.username)) return;
     const t = setTimeout(async () => {
-      const { data } = await sb().rpc("username_available", { name: form.username });
-      A(!!data);
+      const { data, error } = await sb().rpc("username_available", { name: form.username });
+      A(error ? null : !!data);
     }, 350);
     return () => clearTimeout(t);
   }, [form.username]);
@@ -226,6 +226,7 @@ export function ForgotPassword() {
     B(false);
     // The same message is shown whether or not the address has an account.
     if (error && /rate limit|too many/i.test(error.message)) return E(readable(error.message));
+    if (error && (!error.status || error.status >= 500)) return E("Password reset is temporarily unavailable. Please try again.");
     D(true);
   }
   return (
@@ -453,7 +454,8 @@ export function AccountSettings({ viewer }: { viewer: Viewer }) {
       </form>
       <Status error={error} info={msg} />
       <button className="btn" onClick={async () => {
-        await sb().auth.signOut({ scope: "global" });
+        const { error } = await sb().auth.signOut({ scope: "global" });
+        if (error) return E("Could not sign out. Please try again.");
         location.href = "/";
       }}>Sign out on all devices</button>
     </section>
@@ -461,5 +463,6 @@ export function AccountSettings({ viewer }: { viewer: Viewer }) {
 }
 
 export async function signOut() {
-  await sb().auth.signOut({ scope: "local" });
+  const { error } = await sb().auth.signOut({ scope: "local" });
+  return !error;
 }

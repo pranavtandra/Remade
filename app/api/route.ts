@@ -1,5 +1,4 @@
 import {boardData,lookup} from "../board-data"
-import { hosted } from "../hosted";
 import { analyze } from "../analysis";
 import { repository } from "../github";
 import { parents, allowed, software, threadKey, conversationRef, isNoticeType, type NoticeType } from "../model";
@@ -15,7 +14,7 @@ import {
   type EventRow,
   split,
 } from "../model";
-import { supabaseConfigured } from "../../lib/supabase/env";
+import { runtimeBackend, unavailable } from "../../lib/supabase/runtime";
 import { handleSupabase } from "../../lib/server/api";
 export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
@@ -33,7 +32,13 @@ export async function POST(req: Request) {
     } catch {}
     if (!same) return new Response(null, { status: 403 });
   }
-  if (supabaseConfigured()) {
+  let config;
+  try {
+    config = runtimeBackend();
+  } catch {
+    return unavailable("configuration");
+  }
+  if (config.mode === "supabase") {
     let body: unknown;
     try {
       body = await req.json();
@@ -41,7 +46,11 @@ export async function POST(req: Request) {
       return Response.json({ error: "Invalid request" }, { status: 400 });
     }
     if (!body || typeof body !== "object") return Response.json({ error: "Invalid request" }, { status: 400 });
-    return handleSupabase(body as Record<string, unknown>);
+    try {
+      return await handleSupabase(body as Record<string, unknown>);
+    } catch {
+      return unavailable("request");
+    }
   }
   let c = await cookies(),
     token = c.get("session")?.value || "",
@@ -50,21 +59,9 @@ export async function POST(req: Request) {
   function fail(error: string) {
     return Response.json({ error }, { status: 400 });
   }
-  const useBlob =
-    !!process.env.BLOB_READ_WRITE_TOKEN && !process.env.REMADE_MODE;
   let state;
   try {
-    if (process.env.REMADE_MODE === "supabase")
-      return fail("Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to use Supabase (see SUPABASE_SETUP.md).");
-    else if (useBlob) state = await hosted(c, token, p);
-    else {
-      if (
-        process.env.VERCEL ||
-        (process.env.REMADE_MODE && process.env.REMADE_MODE !== "demo")
-      )
-        return fail("Configure Supabase first.");
-      state = (await import("../local")).local(c, token, p);
-    }
+    state = (await import("../local")).local(c, token, p);
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Sign in failed");
   }
@@ -80,10 +77,7 @@ export async function POST(req: Request) {
       let result = await analyze(x);
       if (!result.vector && !Object.keys(result.analysis || {}).length)
         return fail("Analysis unavailable. Keyword matching remains active.");
-      let fresh =
-        useBlob
-            ? await hosted(c, token, {})
-            : (await import("../local")).local(c, token, {});
+      const fresh = (await import("../local")).local(c, token, {});
       let latest = fresh.d.items.find((i) => i.id === x.id);
       if (!latest || JSON.stringify(latest) !== JSON.stringify(x))
         return fail("Project changed. Retry analysis.");
@@ -431,11 +425,11 @@ if(parent&&parent.user!==b.user)notice(parent.user,"replied to you",url+"?commen
   if(typeof p.replyCount==="string")return Response.json({count:d.events.filter(e=>e.kind==="comment"&&e.target===p.replyCount).length})
   if(typeof p.suggest==="string")return Response.json(lookup(d,p.suggest.slice(0,150)))
 const response={...d,me,events:d.events.filter(e=>visible(e,me)||(e.kind==="application"&&d.items.some(x=>x.id===e.target&&x.user===me)))}
-if(typeof p.board==="string")return Response.json({...response,...boardData(response,p.board),demo:process.env.REMADE_MODE!=="supabase"})
+if(typeof p.board==="string")return Response.json({...response,...boardData(response,p.board),demo:true})
   return Response.json({
     ...d,
     vision: !!process.env.OPENAI_API_KEY,
-    demo: process.env.REMADE_MODE !== "supabase",
+    demo: true,
     me,
     events: d.events.filter(
       (e) =>

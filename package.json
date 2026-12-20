@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --experimental-strip-types --test tests.mjs",
+    "test": "node --experimental-strip-types --test tests.mjs && npm run test:backend",
+    "test:backend": "node --experimental-transform-types --experimental-test-module-mocks --test tests/backend.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -22,7 +23,6 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vercel/blob": "^3.0.0",
     "@xyflow/react": "^13.1.0",
     "geist": "^1.10.0",
     "lucide-react": "^1.94.0",

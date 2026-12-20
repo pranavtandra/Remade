@@ -1,3 +1,4 @@
+import { runtimeBackend } from "../lib/supabase/runtime";
 import { upgrade } from "./communities";
 import { migrate } from "./model";
 import { DatabaseSync } from "node:sqlite";
@@ -6,6 +7,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { seed } from "./seed";
 import { type Data } from "./model";
+if (runtimeBackend().mode !== "demo") throw new Error("Local demo disabled");
 const db = new DatabaseSync(process.env.REMADE_LOCAL_DB || "remade.sqlite");
 db.exec(
   "CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY,email TEXT UNIQUE,hash TEXT); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,name TEXT)",

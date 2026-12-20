@@ -4,11 +4,11 @@ Give good ideas a second life. Share unfinished code in m/software, document phy
 
 ## Local demo
 
-Use Node 24 and npm. Run `npm ci`, then `npm run dev -- -H 127.0.0.1`. For the optimized version use `npm run build` followed by `npm start -- -H 127.0.0.1`. Open http://127.0.0.1:3000. No environment file or paid services are needed.
+Use Node 24 and npm. Run `npm ci`. To opt into fictional data, leave all Supabase settings empty and run `ENABLE_DEMO_MODE=true npm run dev -- -H 127.0.0.1`. Alternatively set that flag in a local, ignored `.env.local`. Open http://127.0.0.1:3000. Demo mode is off by default. Production builds, including local `npm start`, and Vercel previews require Supabase.
 
 The first API request creates SQLite tables and loads fictional data from app/seed.ts. This includes 25 makers, 33 projects including five cross-community families, locally stored AI-generated photographs, nine single-parent remakes, 35 discussions and example comments and votes. Use test credentials only. Keep this mode on localhost. The guest shortcut creates a fresh local account with a random password. Use email registration for a reusable account.
 
-Stop the server and run `npm run demo:reset` to archive the local database and reseed on the next visit after restarting. Backups in remade.sqlite.backup-* contain private demo data. Use a fresh browser context to clear local drafts and theme choices.
+Stop the server and run `ENABLE_DEMO_MODE=true npm run demo:reset` to archive the local database and reseed on the next visit after restarting. Backups in remade.sqlite.backup-* contain private demo data. Use a fresh browser context to clear local drafts and theme choices.
 
 ## Three-minute cross-community demo
 
@@ -30,7 +30,7 @@ Stop the server and run `npm run demo:reset` to archive the local database and r
 
 Next.js App Router serves a responsive React client via path rewrites. app/page.tsx handles navigation and community views. app/editor.tsx handles draft storage and image compression. app/tree.tsx renders React Flow. app/api/route.ts validates mutations and filters private events for the signed-in user. app/local.ts stores scrypt credential hashes, HTTP-only cookie sessions and application state in SQLite. app/model.ts implements deterministic token-based weighted similarity, coverage, transaction checks and impact calculations. The inbox polls every two seconds.
 
-## Optional hosted configuration
+## Required hosted configuration
 
 Remade runs on Supabase when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set. Accounts use Supabase Auth (email and password, optional Google and GitHub). Data lives in a normalized Postgres schema protected by Row Level Security, and images go to Supabase Storage. The app never uses a service-role key. Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md) to create the project, apply `supabase/migrations/`, and configure Auth URLs, email templates and OAuth. Database security tests run without a project: `npm run test:db`. Implementation status is tracked in [BACKEND_PROGRESS.md](BACKEND_PROGRESS.md). The Supabase path has not yet been tested against a live project.
 
@@ -38,16 +38,18 @@ For optional signed-in photo identification set OPENAI_API_KEY and OPENAI_MODEL.
 
 GitHub import uses the public REST API. A read-only token is optional for a single request and is not saved. Only public repositories are supported. Imported metadata and license labels are unverified. No repository code runs. The README preview is truncated and contributor counts are limited to one page.
 
-Existing SQLite records are upgraded on first access by app/communities.ts. Original IDs and events are retained. The same account, project and event records support both feeds. The first parent remains in parent, additional IDs are in extra. The route handler validates parent references and editor permissions. Supabase keeps the existing protected state record, with no fictional demo seed.
+Existing SQLite records are upgraded on first access by app/communities.ts. Original IDs and events are retained. The same account, project and event records support both feeds. The first parent remains in parent, additional IDs are in extra. The route handler validates parent references and editor permissions. Supabase uses normalized tables without the fictional seed.
 
 ## Verification
 
-Run `npm test`, `npx tsc --noEmit`, `npm run lint` (targeted Biome rules) and `npm run build`. With the app running locally, install Chromium with `npx playwright install chromium` or set CHROME to a compatible executable. Run `node smoke.mjs` to inspect desktop and phone widths and `node integration.mjs` for account, access control, publishing, messaging and lineage checks. Integration tests write demo data and assume a fresh seed. Start a second instance with REMADE_LOCAL_DB=/tmp/remade-test-unique.sqlite npm start -- -p 3018 -H 127.0.0.1 and run TEST_URL=http://127.0.0.1:3018 node integration.mjs. Use a new file for each run. The test requests public octocat/Hello-World metadata.
+Run `npm test`, `npx tsc --noEmit`, `npm run lint` (targeted Biome rules) and `npm run build`. With the app running locally, install Chromium with `npx playwright install chromium` or set CHROME to a compatible executable. Run `node smoke.mjs` to inspect desktop and phone widths and `node integration.mjs` for account, access control, publishing, messaging and lineage checks. Integration tests write demo data and assume a fresh seed. Start a second instance with ENABLE_DEMO_MODE=true REMADE_LOCAL_DB=/tmp/remade-test-unique.sqlite npm run dev -- -p 3018 -H 127.0.0.1 and run TEST_URL=http://127.0.0.1:3018 node integration.mjs. Use a new file for each run. The test requests public octocat/Hello-World metadata.
 
 ## Limitations
 
 This is a local hackathon prototype. The hosted adapter needs live verification, token refresh, rate limiting, upload hardening, normalized storage, authorization review and load testing before public use. Public feed data and inline images are fetched together. In demo mode, drafts live in browser storage. Supabase mode adds server drafts, Storage, Realtime, OAuth and password recovery. There is no database vector index, private GitHub import or automated moderation. Hardware metadata is grouped per build. Task interest, activity histories, contribution counts, profile fields and impact metrics are simplified. Licenses and physical implementation claims require human verification. Public deployment needs additional work on storage, auditing and access controls.
 
-## Vercel demo storage
+## Deployment and verification
 
-The Git-linked Vercel demo uses a private Blob store with BLOB_READ_WRITE_TOKEN set by the project integration and REMADE_MODE unset. Preview and production use different objects. This adapter seeds only fictional content and stores scrypt password hashes and session digests separately from the returned application data. Updates use conditional writes. Use test credentials. The shared demo has a 3.8 MB serialized state cap including uploads, so keep images small. For a larger community use a normalized database and separate media storage. Local SQLite remains the default without a blob token.
+Set the public URL and publishable key in each environment before building. See [Supabase setup](SUPABASE_SETUP.md). The old Vercel Blob adapter is retired. Existing Blob objects and SQLite files are untouched and are not migrated. The app ignores Blob tokens for database selection.
+
+`npm test` includes backend selection and API error tests using mocked authentication and database transport. `npm run test:db` exercises migrations in local PGlite. Neither command verifies a hosted project.

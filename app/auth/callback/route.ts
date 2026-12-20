@@ -1,6 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { authNext } from "../../../lib/redirect";
+import { supabaseConfigured } from "../../../lib/supabase/env";
 import { createClient } from "../../../lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
   };
   if (params.get("error") || params.get("error_description")) return fail("oauth");
 
+  if (!supabaseConfigured()) return fail("invalid");
   const supabase = await createClient();
   const code = params.get("code");
   const tokenHash = params.get("token_hash");
@@ -43,8 +45,10 @@ export async function GET(request: NextRequest) {
   // Record a connected GitHub login on the profile when it is not set yet (public username only; no token is stored).
   const { data } = await supabase.auth.getUser();
   const github = data.user?.identities?.find((i) => i.provider === "github")?.identity_data?.user_name;
-  if (data.user && typeof github === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(github))
-    await supabase.from("profiles").update({ github_username: github }).eq("id", data.user.id).eq("github_username", "");
+  if (data.user && typeof github === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(github)) {
+    const { error } = await supabase.from("profiles").update({ github_username: github }).eq("id", data.user.id).eq("github_username", "");
+    if (error) console.warn("[Remade] Optional GitHub profile sync failed");
+  }
 
   return NextResponse.redirect(new URL(next, url.origin));
 }

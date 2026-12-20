@@ -1,0 +1,26 @@
+import { backend } from "./config";
+import { supabaseKey, supabaseUrl } from "./env";
+
+export function runtimeBackend() {
+  const config = backend(process.env, process.env.NODE_ENV === "production");
+  if (
+    config.mode === "supabase" &&
+    (config.url !== supabaseUrl || config.key !== supabaseKey)
+  )
+    throw new Error("Supabase configuration changed. Rebuild Remade.");
+  return config;
+}
+
+export function unavailable(
+  stage:
+    "configuration" | "session" | "request" | "mutation" | "view" | "refresh",
+) {
+  console.error("[Remade] Supabase unavailable", stage);
+  const error =
+    stage === "refresh"
+      ? "Could not refresh after saving. Reload before trying again."
+      : stage === "mutation"
+        ? "Could not confirm all changes. Reload to check before trying again."
+        : "Service temporarily unavailable. Please try again shortly.";
+  return Response.json({ error }, { status: 503 });
+}

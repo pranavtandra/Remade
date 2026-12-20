@@ -17,6 +17,8 @@ const fail = (message: string): never => {
 };
 /** Throw a readable error for a failed Supabase call. */
 function check<T extends { error: { code?: string; message?: string } | null }>(result: T, fallback?: string): T {
+  if (result.error && "status" in result && (result.status === 0 || Number(result.status) >= 500))
+    throw new Error("Database unavailable");
   if (result.error) fail(friendlyError(result.error, fallback));
   return result;
 }
@@ -79,10 +81,10 @@ async function removeOwnFiles(ctx: Ctx, paths: (string | null | undefined)[]) {
   const own = [...new Set(paths.filter((p): p is string => !!p && p.startsWith(ctx.viewer!.id + "/")))];
   if (!own.length) return;
   const { data: used, error } = await ctx.sb.from("project_images").select("storage_path").in("storage_path", own);
-  if (error) return;
+  if (error) throw new Error("Storage lookup failed");
   const keep = new Set((used || []).map((r) => r.storage_path));
   const unused = own.filter((p) => !keep.has(p));
-  if (unused.length) await ctx.sb.storage.from(IMAGE_BUCKET).remove(unused);
+  if (unused.length) check(await ctx.sb.storage.from(IMAGE_BUCKET).remove(unused));
 }
 
 /** Create or edit a post. Returns the post id. */
@@ -99,7 +101,7 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
   type Existing = { visibility: string; owner_id: string; license: string; permission: string; images: { storage_path: string | null }[] };
   let old: Existing | null = null;
   if (b.id) {
-    const { data } = await ctx.sb.from("projects").select("visibility, owner_id, license, permission, images:project_images(storage_path)").eq("id", b.id).maybeSingle();
+    const { data } = await ctx.sb.from("projects").select("visibility, owner_id, license, permission, images:project_images(storage_path)").eq("id", b.id).maybeSingle().throwOnError();
     if (!data) fail("You cannot edit this post.");
     old = data as unknown as Existing;
     // Only the creator sets license and remake permission; a maintainer's edit keeps the creator's terms.
@@ -110,14 +112,14 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
     const images = await storeImages(ctx, b.photos, uploaded);
     // A published post stays published when edited; "Save draft" only applies to new or draft posts.
     const target = (old as Existing | null)?.visibility === "published" ? "published" : visibility;
-    const { data, error } = await ctx.sb.rpc("save_project", {
+    const { data } = check(await ctx.sb.rpc("save_project", {
       p: toColumns(b, target),
       p_parents: b.id ? [] : sources,
       p_kind: relationshipKind(b.relationship),
       p_images: images,
       p_change: b.change,
-    });
-    if (error) fail(friendlyError(error, "Not published. Check the fields and try again."));
+    }), "Not published. Check the fields and try again.");
+    if (!isUuid(data)) throw new Error("Missing saved project");
     const kept = new Set(images.map((i) => i.path));
     const previous = old as Existing | null;
     if (previous) await removeOwnFiles(ctx, previous.images.map((i) => i.storage_path).filter((p) => !kept.has(p ?? undefined)));
@@ -130,7 +132,7 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
 
 async function remove(ctx: Ctx, id: unknown) {
   if (!isUuid(id)) fail("Unknown post.");
-  const { data } = await ctx.sb.from("projects").select("owner_id, images:project_images(storage_path)").eq("id", id).maybeSingle();
+  const { data } = await ctx.sb.from("projects").select("owner_id, images:project_images(storage_path)").eq("id", id).maybeSingle().throwOnError();
   const row = data as unknown as { owner_id: string; images: { storage_path: string | null }[] } | null;
   if (!row || row.owner_id !== ctx.viewer!.id) fail("Only the creator can delete this post.");
   const { data: gone } = check(await ctx.sb.from("projects").delete().eq("id", id).select("id"));
@@ -140,7 +142,7 @@ async function remove(ctx: Ctx, id: unknown) {
 
 async function profileId(ctx: Ctx, username: string) {
   if (!USERNAME_PATTERN.test(username)) fail("Unknown member.");
-  const { data } = await ctx.sb.from("profiles").select("id").ilike("username", username.replace(/[\\%_]/g, (c) => "\\" + c)).maybeSingle();
+  const { data } = await ctx.sb.from("profiles").select("id").ilike("username", username.replace(/[\\%_]/g, (c) => "\\" + c)).maybeSingle().throwOnError();
   if (!data) fail("Unknown member.");
   return data!.id as string;
 }
@@ -149,11 +151,11 @@ async function profileId(ctx: Ctx, username: string) {
 async function toggle(ctx: Ctx, table: string, row: Record<string, unknown>) {
   let q = ctx.sb.from(table).select("*", { count: "exact", head: true });
   for (const [k, v] of Object.entries(row)) q = q.eq(k, v);
-  const { count } = await q;
+  const { count } = await q.throwOnError();
   if (count) {
     let d = ctx.sb.from(table).delete();
     for (const [k, v] of Object.entries(row)) d = d.eq(k, v);
-    check(await d);
+    check(await d.select().single());
   } else check(await ctx.sb.from(table).insert(row));
 }
 
@@ -177,7 +179,7 @@ async function updateProfile(ctx: Ctx, input: unknown) {
   const patch: Record<string, unknown> = {};
   if (p.username !== undefined) {
     if (p.username.toLowerCase() !== v.username.toLowerCase()) {
-      const { data: ok } = await ctx.sb.rpc("username_available", { name: p.username });
+      const { data: ok } = await ctx.sb.rpc("username_available", { name: p.username }).throwOnError();
       if (!ok) fail("That username is taken or reserved.");
     }
     patch.username = p.username;
@@ -196,11 +198,12 @@ async function updateProfile(ctx: Ctx, input: unknown) {
     if (p.avatar && !p.avatar.startsWith(prefix)) fail("Upload your picture through Remade.");
     patch.avatar_url = p.avatar;
   }
-  check(await ctx.sb.from("profiles").update(patch).eq("id", v.id), "Could not save your profile.");
+  check(await ctx.sb.from("profiles").update(patch).eq("id", v.id).select("id").single(), "Could not save your profile.");
   // Preferred communities double as memberships so the Following view and For You use them.
   if (p.communities) {
-    await ctx.sb.from("community_memberships").delete().eq("user_id", v.id).not("community", "in", "(" + p.communities.join(",") + ")");
-    if (p.communities.length) await ctx.sb.from("community_memberships").upsert(p.communities.map((c) => ({ user_id: v.id, community: c })), { ignoreDuplicates: true });
+    const remove = ctx.sb.from("community_memberships").delete().eq("user_id", v.id);
+    check(await (p.communities.length ? remove.not("community", "in", "(" + p.communities.join(",") + ")") : remove));
+    if (p.communities.length) check(await ctx.sb.from("community_memberships").upsert(p.communities.map((c) => ({ user_id: v.id, community: c })), { ignoreDuplicates: true }));
   }
 }
 
@@ -218,12 +221,12 @@ async function event(ctx: Ctx, input: unknown) {
   switch (kind) {
     case "vote": {
       if (!isUuid(target)) fail("Unknown post.");
-      const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target);
+      const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
       return count ? toggle(ctx, "project_votes", { project_id: target, user_id: v.id }) : toggle(ctx, "comment_votes", { comment_id: target, user_id: v.id });
     }
     case "save": {
       if (!isUuid(target)) fail("Unknown post.");
-      const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target);
+      const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
       if (!count) fail("Only posts can be saved.");
       return toggle(ctx, "bookmarks", { project_id: target, user_id: v.id });
     }
@@ -244,7 +247,7 @@ async function event(ctx: Ctx, input: unknown) {
       return toggle(ctx, "muted_threads", { user_id: v.id, thread_key: threadKey(target) });
     case "preference": {
       if (!isNoticeType(target)) fail("Unknown notification type");
-      const { data } = await sb.from("user_preferences").select("muted_notification_types").eq("user_id", v.id).maybeSingle();
+      const { data } = await sb.from("user_preferences").select("muted_notification_types").eq("user_id", v.id).maybeSingle().throwOnError();
       const muted: string[] = data?.muted_notification_types || [];
       const next = muted.includes(target) ? muted.filter((t) => t !== target) : [...muted, target];
       // Update, not upsert: an upsert would also write user_id, which members may not update.
@@ -255,17 +258,17 @@ async function event(ctx: Ctx, input: unknown) {
     case "interest":
       return toggle(ctx, "task_interests", { project_id: target, user_id: v.id, task: body });
     case "poll": {
-      const { data } = await sb.from("poll_votes").select("option").eq("project_id", target).eq("user_id", v.id).maybeSingle();
-      if (data?.option === body) check(await sb.from("poll_votes").delete().eq("project_id", target).eq("user_id", v.id));
-      else if (data) check(await sb.from("poll_votes").update({ option: body }).eq("project_id", target).eq("user_id", v.id));
+      const { data } = await sb.from("poll_votes").select("option").eq("project_id", target).eq("user_id", v.id).maybeSingle().throwOnError();
+      if (data?.option === body) check(await sb.from("poll_votes").delete().eq("project_id", target).eq("user_id", v.id).select("project_id").single());
+      else if (data) check(await sb.from("poll_votes").update({ option: body }).eq("project_id", target).eq("user_id", v.id).select("project_id").single());
       else check(await sb.from("poll_votes").insert({ project_id: target, user_id: v.id, option: body }));
       return;
     }
     case "accepted": {
       if (!isUuid(target) || !isUuid(body)) fail("Only the author can select an answer.");
-      const { data } = await sb.from("projects").select("accepted_comment_id, owner_id").eq("id", target).maybeSingle();
+      const { data } = await sb.from("projects").select("accepted_comment_id, owner_id").eq("id", target).maybeSingle().throwOnError();
       if (!data || data.owner_id !== v.id) fail("Only the author can select an answer.");
-      check(await sb.from("projects").update({ accepted_comment_id: data!.accepted_comment_id === body ? null : body }).eq("id", target));
+      check(await sb.from("projects").update({ accepted_comment_id: data!.accepted_comment_id === body ? null : body }).eq("id", target).select("id").single());
       return;
     }
     case "done": {
@@ -282,15 +285,14 @@ async function event(ctx: Ctx, input: unknown) {
       if (!body.trim()) fail("Enter a message.");
       if (ref && !isUuid(ref)) fail("Unknown project.");
       const other = await profileId(ctx, target);
-      const { data: conversation, error } = await sb.rpc("start_direct_conversation", { p_other: other });
-      if (error) fail(friendlyError(error, "Cannot send message."));
+      const { data: conversation } = check(await sb.rpc("start_direct_conversation", { p_other: other }), "Cannot send message.");
       check(await sb.from("messages").insert({ conversation_id: conversation, sender_id: v.id, body, project_id: ref || null }), "Message not sent.");
       return;
     }
     case "inventory": {
       if (!isUuid(target)) fail("Unknown inventory entry.");
       if (!body.trim()) {
-        check(await sb.from("inventory_items").delete().eq("id", target));
+        check(await sb.from("inventory_items").delete().eq("id", target).select("id").single());
         return;
       }
       if (!/^\d{1,6}$/.test(ref) || +ref < 1 || +ref > 100000) fail("Enter a whole quantity.");
@@ -307,7 +309,7 @@ async function event(ctx: Ctx, input: unknown) {
       if (!(reportReasons as readonly string[]).includes(body)) fail("Choose a report reason.");
       let type = "user", id = target;
       if (isUuid(target)) {
-        const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target);
+        const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
         type = count ? "project" : "comment";
       } else id = await profileId(ctx, target);
       check(await sb.from("reports").insert({ reporter_id: v.id, target_type: type, target_id: id, reason: body, link: ref.startsWith("/") ? ref.slice(0, 300) : "" }));
@@ -331,7 +333,7 @@ export async function mutate(ctx: Ctx, p: Record<string, unknown>): Promise<stri
       await remove(ctx, p.target);
       return "/profile/" + ctx.viewer!.username;
     case "read":
-      if (isUuid(p.target)) check(await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", p.target));
+      if (isUuid(p.target)) check(await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", p.target).select("id").single());
       else check(await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("recipient_id", ctx.viewer!.id).is("read_at", null));
       return;
     case "clear":
@@ -363,7 +365,7 @@ export async function mutate(ctx: Ctx, p: Record<string, unknown>): Promise<stri
       return;
     case "analyze": {
       if (!isUuid(p.target) || !process.env.OPENAI_API_KEY) fail("Analysis unavailable.");
-      const { data } = await sb.from("projects").select("*").eq("id", p.target).eq("owner_id", ctx.viewer!.id).eq("kind", "project").maybeSingle();
+      const { data } = await sb.from("projects").select("*").eq("id", p.target).eq("owner_id", ctx.viewer!.id).eq("kind", "project").maybeSingle().throwOnError();
       if (!data) fail("Analysis unavailable.");
       const r = data as Record<string, string>;
       const result = await analyze({ ...blank, ...r, original: r.original_purpose, use: r.new_purpose } as unknown as Item);

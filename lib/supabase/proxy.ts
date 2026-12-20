@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { supabaseConfigured, supabaseKey, supabaseUrl } from "./env";
+import { runtimeBackend, unavailable } from "./runtime";
 
 /**
  * Refreshes the Supabase session on each request and writes rotated cookies to both the request (for the
@@ -9,7 +9,14 @@ import { supabaseConfigured, supabaseKey, supabaseUrl } from "./env";
  */
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
-  if (!supabaseConfigured()) return response;
+  let config;
+  try {
+    config = runtimeBackend();
+  } catch {
+    return unavailable("configuration");
+  }
+  if (config.mode === "demo") return response;
+  const { url: supabaseUrl, key: supabaseKey } = config;
   const supabase = createServerClient(supabaseUrl, supabaseKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -22,6 +29,12 @@ export async function updateSession(request: NextRequest) {
     },
   });
   // Nothing may run between creating the client and this call: it validates and refreshes the token.
-  await supabase.auth.getClaims();
+  try {
+    const { error } = await supabase.auth.getClaims();
+    if (error && error.name !== "AuthSessionMissingError" && (!error.status || error.status >= 500))
+      return unavailable("session");
+  } catch {
+    return unavailable("session");
+  }
   return response;
 }

@@ -38,7 +38,7 @@ Deferred code-quality refactors (not bugs):
 - **Normalized schema.** Migrations `003`–`009` add RLS and explicit grants on every table. There are 19 behavioural and security tests (`npm run test:db`) that act as two members and an anonymous visitor.
 - **Auth.** `@supabase/ssr` cookie sessions, `proxy.ts` session refresh, `/auth/callback` and `/auth/confirm` handlers, and the sign-in, sign-up, forgot/reset password, onboarding and settings screens.
 - **Server data layer.** `lib/server/*` returns the existing `Data` contract per page from the normalized tables, using the member's own session. There is no service-role key anywhere.
-- **Mode switch.** When `NEXT_PUBLIC_SUPABASE_URL` and the publishable key are set, `/api` runs in Supabase mode. Otherwise the SQLite/Blob demo runs unchanged. The demo integration suite still passes.
+- **Mode switch.** When `NEXT_PUBLIC_SUPABASE_URL` and the publishable key are set, `/api` runs in Supabase mode. Production and previews require Supabase. Only local development with ENABLE_DEMO_MODE=true and no Supabase settings can run the SQLite demo. The Blob adapter is retired. The demo integration suite still passes.
 - **Removed.** The old single-row JSONB adapter (`app/cloud.ts`), which used the service-role key. Setting `REMADE_MODE=supabase` without the new variables now returns a clear configuration error.
 - **Not tested live.** Nothing has been run against a hosted Supabase project, because none exists and no credentials are available (see "Required from the user").
 

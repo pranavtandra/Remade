@@ -6,16 +6,19 @@ import { repository } from "../../app/github";
 import { identify } from "../../app/identify";
 import type { Viewer } from "../../app/model";
 import { oauthProviders } from "../supabase/env";
+import { unavailable } from "../supabase/runtime";
 import { createClient } from "../supabase/server";
 import { isUuid } from "./mapping";
 import { mutate, UserError } from "./mutations";
 import { buildView, suggest, type Ctx } from "./views";
 
 async function loadViewer(sb: SupabaseClient): Promise<Viewer | null> {
-  const { data } = await sb.auth.getClaims();
+  const { data, error } = await sb.auth.getClaims();
+  if (error && error.name !== "AuthSessionMissingError" && (!error.status || error.status >= 500))
+    throw new Error("Session unavailable");
   const claims = data?.claims;
   if (!claims?.sub) return null;
-  const { data: p } = await sb.from("profiles").select("*").eq("id", claims.sub).maybeSingle();
+  const { data: p } = await sb.from("profiles").select("*").eq("id", claims.sub).maybeSingle().throwOnError();
   if (!p) return null;
   const providers = (claims.app_metadata as { providers?: string[] } | undefined)?.providers || [];
   return {
@@ -35,7 +38,8 @@ export async function handleSupabase(p: Record<string, unknown>) {
   const action = p.action;
 
   if (action === "logout") {
-    await sb.auth.signOut({ scope: "local" });
+    const { error: signOutError } = await sb.auth.signOut({ scope: "local" });
+    if (signOutError) throw new Error("Sign out failed");
     return Response.json({ ok: true });
   }
   if (action === "login" || action === "signup") return error("Use the sign-in form.");
@@ -45,7 +49,7 @@ export async function handleSupabase(p: Record<string, unknown>) {
   }
   if (typeof p.replyCount === "string") {
     if (!isUuid(p.replyCount)) return Response.json({ count: 0 });
-    const { data } = await sb.from("projects").select("comment_count").eq("id", p.replyCount).maybeSingle();
+    const { data } = await sb.from("projects").select("comment_count").eq("id", p.replyCount).maybeSingle().throwOnError();
     return Response.json({ count: data?.comment_count || 0 });
   }
   if (typeof p.suggest === "string") return Response.json(await suggest(ctx, p.suggest));
@@ -59,15 +63,13 @@ export async function handleSupabase(p: Record<string, unknown>) {
       if (next) path = next;
     } catch (e) {
       if (e instanceof UserError) return error(e.message, viewer ? 400 : 401);
-      console.error("Remade mutation failed", action, e instanceof Error ? e.message : "unknown");
-      return error("Could not save. Please retry.", 500);
+      return unavailable("mutation");
     }
   }
   try {
     const view = await buildView(ctx, path);
     return Response.json({ ...view, auth: { mode: "supabase", providers: oauthProviders, ...(viewer ? { viewer } : {}) } });
-  } catch (e) {
-    console.error("Remade view failed", e instanceof Error ? e.message : "unknown");
-    return error(e instanceof Error && e.message.startsWith("Feed") ? e.message : "Could not load this page. Please retry.", 503);
+  } catch {
+    return unavailable(action ? "refresh" : "view");
   }
 }
