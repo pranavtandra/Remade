@@ -86,6 +86,8 @@ let signedIn = false;
 let sessionOffline = false;
 // When set, every request succeeds with an empty result except those this predicate picks, which return 503.
 let failOnly = null;
+// Requests the client re-sent after a failure (postgrest-js marks each retry with X-Retry-Count).
+const retried = [];
 const writes = [];
 const id = "11111111-1111-4111-8111-111111111111";
 mock.module("../lib/supabase/server.ts", {
@@ -100,6 +102,7 @@ mock.module("../lib/supabase/server.ts", {
             fetch: async (url, init) => {
               const table = new URL(url).pathname.split("/").pop();
               if (init.method !== "GET") writes.push(table);
+              if (new Headers(init.headers).has("X-Retry-Count")) retried.push(table);
               if (failOnly) {
                 if (failOnly(table, new URL(url).searchParams))
                   return Response.json({ message: "internal-test-detail" }, { status: 503 });
@@ -157,8 +160,8 @@ test("database outage returns a redacted 503 and logs the cause on the server", 
 });
 test("failing sidebar lists leave them empty instead of failing the feed", async () => {
   // Every optional list on a software search page fails; the feed query itself succeeds.
-  // Picked by table and filter values, not URL text: the people search, the open-questions query and
-  // the software community's featured lists are the only queries with these filters.
+  // Picked by table and filter values, not URL text. On this request, the people search, the
+  // open-questions query and the software community's featured lists are the only queries with these filters.
   failOnly = (table, params) =>
     table === "popular_tags" ||
     table === "trending_topics" ||
@@ -166,9 +169,12 @@ test("failing sidebar lists leave them empty instead of failing the feed", async
     (table === "projects" && params.get("kind") === "eq.discussion") ||
     (table === "projects" && params.get("kind") === "eq.project" && params.get("community") === "eq.software");
   const log = mock.method(console, "error", () => {});
+  retried.length = 0;
   try {
     const response = await post({ path: "/software?q=fan" });
     assert.equal(response.status, 200);
+    // Optional lists fail fast: none of the failing requests is retried.
+    assert.deepEqual(retried, []);
     const { board } = await response.json();
     assert.deepEqual(board.popular, []);
     assert.deepEqual(board.makers, []);

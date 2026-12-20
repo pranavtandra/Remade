@@ -14,7 +14,7 @@ const MAX_CAUSES = 5;
 
 /**
  * A one-line summary of an error and its causes for server logs: name, code, status and message for the
- * error and up to five causes beneath it, then "…". It omits PostgREST `details` and `hint`, where row
+ * error and up to five causes beneath it, with "…" if the chain goes deeper. It omits PostgREST `details` and `hint`, where row
  * values usually appear, but a database message can still repeat what the user typed, so keep it in
  * server logs only. Never throws.
  */
@@ -49,7 +49,7 @@ export function logFailure(label: string, error?: unknown) {
 
 /**
  * Run work that may fail without failing the request (an optional list, cleanup after a decided write).
- * On failure it logs under `label` and returns `fallback`.
+ * On failure it logs under `label` and returns `fallback` (nothing, for work that returns nothing).
  */
 export async function bestEffort(label: string, run: () => Promise<void>): Promise<void>;
 export async function bestEffort<T>(label: string, run: () => Promise<T>, fallback: T): Promise<T>;
