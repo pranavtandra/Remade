@@ -1,7 +1,7 @@
 import {useState,useEffect,useRef,type ReactNode} from 'react'
 import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
 import {Thumbnail} from './art'
-import {Author,Avatar,More,Reaction,Dialog,isHidden,type Actions} from './social'
+import {Author,Avatar,More,Reaction,Dialog,short,isHidden,type Actions} from './social'
 import {allowed,lineage,link,tagsFor,TREND_RANGES,type Item,type IndexItem,type Data,type BoardMeta} from './model'
 import {ago,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
 
@@ -32,7 +32,7 @@ return <article className="post">
 <h2 className="post-title"><a href={path}>{x.title}</a></h2>
 {x.summary&&<p className="excerpt">{x.summary}</p>}
 {extra&&<div className="post-extra">{extra}</div>}
-<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{replies}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
+<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{short(replies)}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
 </div></article>}
 
 /** Feed presentation: compact list rows or an image grid. Stored per browser. */
