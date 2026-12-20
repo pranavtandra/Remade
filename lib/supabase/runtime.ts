@@ -1,6 +1,6 @@
 import { backend } from "./config";
 import { supabaseKey, supabaseUrl } from "./env";
-import { describe } from "./errors";
+import { logFailure } from "../errors";
 
 export function runtimeBackend() {
   const config = backend(process.env, process.env.NODE_ENV === "production");
@@ -18,7 +18,7 @@ export function unavailable(
   cause?: unknown,
 ) {
   // The cause goes to the server log only; the response body stays generic.
-  console.error("[Remade] Supabase unavailable:", stage, cause === undefined ? "" : describe(cause));
+  logFailure("Supabase unavailable (" + stage + ")", cause);
   const error =
     stage === "refresh"
       ? "Could not refresh after saving. Reload before trying again."

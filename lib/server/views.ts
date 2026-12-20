@@ -4,7 +4,7 @@
  * loads only what its page shows (bounded queries), never whole tables.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe } from "../supabase/errors";
+import { bestEffort } from "../errors";
 import { randomUUID } from "node:crypto";
 import { FILTER_FIELDS, SORTS, type Lookup } from "../../app/board-data";
 import { asCommunity, safeDecode, split, USERNAME_PATTERN, type BoardMeta, type Data, type EventRow, type IndexItem, type Item, type NoticeType, type Question, type Viewer, TREND_RANGES } from "../../app/model";
@@ -150,14 +150,15 @@ async function board(view: View, path: string): Promise<BoardMeta> {
       ? [published("hardware").neq("original_purpose", "").order("published_at", { ascending: false }).limit(60)]
       : [];
   const extraIds = new Set<string>();
-  for (const { data } of await optional("featured lists", () => checkedAll(side), []))
+  for (const { data } of await bestEffort("Optional list unavailable: featured lists", () => checkedAll(side), []))
     for (const r of (data || []) as unknown as ProjectRow[]) extraIds.add(r.id), view.add([r]);
   view.order = shown.filter((id) => view.items.has(id));
 
   // Sidebar and search extras: a failure here empties that list instead of failing the whole feed.
-  const [tags, makers, trending, questions] = await Promise.all([
-    optional("popular tags", async () => (await view.sb.rpc("popular_tags", { p_community: scope, p_limit: page === "topics" ? 50 : 6 }).throwOnError()).data, []),
-    optional("matching makers", async () => q ? (await view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8).throwOnError()).data : [], []),
+  const optional = <T,>(name: string, run: () => Promise<T>, fallback: T) => bestEffort("Optional list unavailable: " + name, run, fallback);
+  const [popular, makers, trending, questions] = await Promise.all([
+    optional("popular tags", () => popularTags(view, scope, page === "topics" ? 50 : 6), []),
+    optional("matching makers", () => matchingMakers(view, q), []),
     optional("trending topics", () => trendingTopics(view, scope), noTrending()),
     optional("open questions", () => openQuestions(view, scope), []),
   ]);
@@ -172,8 +173,8 @@ async function board(view: View, path: string): Promise<BoardMeta> {
     metrics: Object.fromEntries(shown.map((id) => [id, { votes: view.counts["vote:" + id] || 0, replies: view.counts["comment:" + id] || 0, remakes: remakes[id] || 0 }])),
     total: Number(rows[0]?.total || 0),
     index,
-    popular: ((tags || []) as { tag: string; uses: number }[]).map((t) => [t.tag, Number(t.uses)]),
-    makers: ((makers || []) as { username: string }[]).map((m) => m.username),
+    popular,
+    makers,
     trending,
     questions,
   };
@@ -181,14 +182,17 @@ async function board(view: View, path: string): Promise<BoardMeta> {
 
 const noTrending = (): BoardMeta["trending"] => Object.fromEntries(TREND_RANGES.map(([, days]) => [days, []]));
 
-/** Run a query for an optional list. On failure, log it and show the fallback (usually an empty list). */
-async function optional<T>(label: string, run: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await run();
-  } catch (e) {
-    console.error("[Remade] Optional list unavailable:", label, describe(e));
-    return fallback;
-  }
+/** Most-used tags in scope (see popular_tags). Throws on failure. */
+async function popularTags(view: View, scope: string | null, limit: number): Promise<[string, number][]> {
+  const { data } = await view.sb.rpc("popular_tags", { p_community: scope, p_limit: limit }).throwOnError();
+  return ((data || []) as { tag: string; uses: number }[]).map((t) => [t.tag, Number(t.uses)]);
+}
+
+/** Usernames matching a search, for the "people" row of search results. Throws on failure. */
+async function matchingMakers(view: View, q: string): Promise<string[]> {
+  if (!q) return [];
+  const { data } = await view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8).throwOnError();
+  return ((data || []) as { username: string }[]).map((m) => m.username);
 }
 
 /** Trending topics for every sidebar range in one RPC (see 010_discovery.sql). Throws on failure. */

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isOutage } from "./errors";
+import { isAuthOutage } from "../errors";
 import { runtimeBackend, unavailable } from "./runtime";
 
 /**
@@ -32,7 +32,7 @@ export async function updateSession(request: NextRequest) {
   // Nothing may run between creating the client and this call: it validates and refreshes the token.
   try {
     const { error } = await supabase.auth.getClaims();
-    if (isOutage(error)) return unavailable("session", error);
+    if (isAuthOutage(error)) return unavailable("session", error);
   } catch (e) {
     return unavailable("session", e);
   }

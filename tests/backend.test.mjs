@@ -11,13 +11,9 @@ const prod = {
 };
 const demo = { NODE_ENV: "development", ENABLE_DEMO_MODE: "true" };
 
-test("production uses Supabase even with demo and Blob settings", () => {
+test("production uses Supabase even with the demo opt-in set", () => {
   assert.equal(
-    backend({
-      ...prod,
-      ENABLE_DEMO_MODE: "true",
-      BLOB_READ_WRITE_TOKEN: "mock",
-    }).mode,
+    backend({ ...prod, ENABLE_DEMO_MODE: "true" }).mode,
     "supabase",
   );
 });
@@ -82,17 +78,14 @@ registerHooks({
     return next(name, ctx);
   },
 });
-Object.assign(process.env, prod, {
-  ENABLE_DEMO_MODE: "true",
-  BLOB_READ_WRITE_TOKEN: "mock",
-});
+Object.assign(process.env, prod, { ENABLE_DEMO_MODE: "true" });
 for (const name of Object.keys(process.env))
   if (/^NEXT_PUBLIC_SUPABASE_(ANON|SERVICE_ROLE|SECRET)/.test(name))
     delete process.env[name];
 let signedIn = false;
 let sessionOffline = false;
-// When set, every request succeeds with an empty result except these RPCs/tables, which return 503.
-let onlyFailing = null;
+// When set, every request succeeds with an empty result except those this predicate picks, which return 503.
+let failOnly = null;
 const writes = [];
 const id = "11111111-1111-4111-8111-111111111111";
 mock.module("../lib/supabase/server.ts", {
@@ -107,8 +100,12 @@ mock.module("../lib/supabase/server.ts", {
             fetch: async (url, init) => {
               const table = new URL(url).pathname.split("/").pop();
               if (init.method !== "GET") writes.push(table);
-              if (onlyFailing && !onlyFailing.includes(table))
-                return Response.json(init.method === "HEAD" ? null : [], { headers: { "content-range": "0-0/0" } });
+              if (failOnly) {
+                if (failOnly(table, decodeURIComponent(url)))
+                  return Response.json({ message: "internal-test-detail" }, { status: 503 });
+                if (table !== "profiles")
+                  return Response.json(init.method === "HEAD" ? null : [], { headers: { "content-range": "0-0/0" } });
+              }
               if (table === "profiles") {
                 const row = { id, username: "fixture" };
                 return Response.json(init.method === "GET" ? [row] : row);
@@ -158,18 +155,28 @@ test("database outage returns a redacted 503 and logs the cause on the server", 
     log.mock.restore();
   }
 });
-test("a failing sidebar list leaves it empty instead of failing the feed", async () => {
-  onlyFailing = ["popular_tags", "trending_topics"];
+test("failing sidebar lists leave them empty instead of failing the feed", async () => {
+  // Every optional list on a software search page fails; the feed query itself succeeds.
+  failOnly = (table, url) =>
+    table === "popular_tags" ||
+    table === "trending_topics" ||
+    url.includes("username=ilike") ||
+    url.includes("kind=eq.discussion") ||
+    (table === "projects" && url.includes("community=eq.software") && url.includes("kind=eq.project"));
   const log = mock.method(console, "error", () => {});
   try {
-    const response = await post({ path: "/" });
+    const response = await post({ path: "/software?q=fan" });
     assert.equal(response.status, 200);
-    const data = await response.json();
-    assert.deepEqual(data.board.popular, []);
-    assert.ok(Object.values(data.board.trending).every((list) => list.length === 0));
-    assert.match(log.mock.calls.map((c) => c.arguments.join(" ")).join("\n"), /popular tags/);
+    const { board } = await response.json();
+    assert.deepEqual(board.popular, []);
+    assert.deepEqual(board.makers, []);
+    assert.deepEqual(board.questions, []);
+    assert.ok(Object.values(board.trending).every((list) => list.length === 0));
+    const logged = log.mock.calls.map((c) => c.arguments.join(" ")).join("\n");
+    for (const list of ["popular tags", "matching makers", "trending topics", "open questions", "featured lists"])
+      assert.match(logged, new RegExp("Optional list unavailable: " + list));
   } finally {
-    onlyFailing = null;
+    failOnly = null;
     log.mock.restore();
   }
 });

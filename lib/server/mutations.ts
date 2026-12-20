@@ -8,7 +8,7 @@ import { z } from "zod";
 import { analyze } from "../../app/analysis";
 import { blank, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
 import { supabaseUrl } from "../supabase/env";
-import { describe } from "../supabase/errors";
+import { bestEffort } from "../errors";
 import { friendlyError, isUuid, relationshipKind, splitStepTarget, toColumns } from "./mapping";
 import type { Ctx } from "./views";
 
@@ -132,16 +132,11 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
 }
 
 /**
- * Best-effort cleanup once a write has been decided: the post is already saved, deleted or rejected, so a
- * storage error here is logged and leaves an orphaned file rather than reporting the write as failed.
+ * Cleanup once a write has been decided: the post is already saved, deleted or rejected, so a storage
+ * error here is logged and leaves an orphaned file rather than reporting the write as failed.
  */
-async function tidyFiles(ctx: Ctx, paths: (string | null | undefined)[]) {
-  try {
-    await removeOwnFiles(ctx, paths);
-  } catch (e) {
-    console.error("[Remade] Could not remove unused images:", describe(e));
-  }
-}
+const tidyFiles = (ctx: Ctx, paths: (string | null | undefined)[]) =>
+  bestEffort("Could not remove unused images", () => removeOwnFiles(ctx, paths), undefined);
 
 async function remove(ctx: Ctx, id: unknown) {
   if (!isUuid(id)) fail("Unknown post.");

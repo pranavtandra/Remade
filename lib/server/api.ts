@@ -6,7 +6,7 @@ import { repository } from "../../app/github";
 import { identify } from "../../app/identify";
 import type { Viewer } from "../../app/model";
 import { oauthProviders } from "../supabase/env";
-import { isOutage } from "../supabase/errors";
+import { isAuthOutage } from "../errors";
 import { unavailable } from "../supabase/runtime";
 import { createClient } from "../supabase/server";
 import { isUuid } from "./mapping";
@@ -15,7 +15,7 @@ import { buildView, suggest, type Ctx } from "./views";
 
 async function loadViewer(sb: SupabaseClient): Promise<Viewer | null> {
   const { data, error } = await sb.auth.getClaims();
-  if (isOutage(error)) throw error;
+  if (isAuthOutage(error)) throw new Error("Session unavailable", { cause: error });
   const claims = data?.claims;
   if (!claims?.sub) return null;
   const { data: p } = await sb.from("profiles").select("*").eq("id", claims.sub).maybeSingle().throwOnError();

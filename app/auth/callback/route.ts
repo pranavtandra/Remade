@@ -1,6 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { authNext } from "../../../lib/redirect";
+import { logFailure } from "../../../lib/errors";
 import { createClient } from "../../../lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
   try {
     supabase = await createClient();
   } catch (e) {
-    console.error("[Remade] Auth callback without a usable Supabase configuration:", e instanceof Error ? e.message : e);
+    logFailure("Auth callback could not create a Supabase client", e);
     return fail("invalid");
   }
   const code = params.get("code");
