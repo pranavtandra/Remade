@@ -4,7 +4,7 @@ import {ArrowUp,Bookmark,Ellipsis,X,Search,Share2,Link2,GitFork,Combine,Waypoint
 import {type Data,type Item,type IndexItem,type PublicProfile,reportReasons,allowed,link} from './model'
 import {api,copy} from './client'
 import {trustedAvatar} from '../lib/supabase/env'
-import type {Lookup} from './board-data'
+import {formatCount,type Lookup} from './board-data'
 /** True when the viewer muted or blocked this user, so their content is collapsed. */
 export const isHidden=(a:Pick<Actions,'has'>,user:string)=>a.has('block',user)||a.has('quiet',user)
 export type Actions={act:(kind:string,target:string,body?:string,ref?:string)=>Promise<Data|undefined>|undefined;has:(kind:string,target:string)=>boolean;me:string;auth:(path:string)=>string;
@@ -70,12 +70,9 @@ useEffect(()=>{let d=ref.current!;d.showModal();return()=>d.close()},[])
 return <dialog ref={ref} aria-label={title} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><section><button className="dismiss" aria-label="Close" onClick={close}><X/></button><h2>{title}</h2>{children}</section></dialog>}
 
 /** Upvote, Save or Follow toggle. `label` adds the visible word next to the save icon (feed rows). */
-/** A count as it fits a narrow button: 999, 1.2K, 34K, 1.5M. */
-export const short=(n:number)=>n<1000?String(n):new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n)
-
 export function Reaction({a,id,kind='vote',count=0,label}:{a:Actions,id:string,kind?:string,count?:number,label?:boolean}){
-let [busy,B]=useState(false),selected=a.has(kind,id),active=busy?!selected:selected
-return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}}>{kind==='vote'?<><ArrowUp aria-hidden="true"/><span>{short(count+Number(active)-Number(selected))}</span></>:kind==='save'?<><Bookmark aria-hidden="true" fill={active?'currentColor':'none'}/>{label&&<span>{active?'Saved':'Save'}</span>}</>:active?'Following':'Follow'}</button>}
+let [busy,B]=useState(false),selected=a.has(kind,id),active=busy?!selected:selected,n=count+Number(active)-Number(selected)
+return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}}>{kind==='vote'?<><ArrowUp aria-hidden="true"/><span title={n>=1000?n.toLocaleString('en'):undefined}>{formatCount(n)}</span></>:kind==='save'?<><Bookmark aria-hidden="true" fill={active?'currentColor':'none'}/>{label&&<span>{active?'Saved':'Save'}</span>}</>:active?'Following':'Follow'}</button>}
 
 /** Share a URL: the native share sheet on touch devices, otherwise copy it. */
 export async function share(title:string,href:string){const full=location.origin+href;if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({title,url:full})}catch{}}else toast(await copy(full)?'Link copied':full)}

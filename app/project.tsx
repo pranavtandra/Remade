@@ -4,7 +4,7 @@ import {ArrowLeft,Combine,GitFork,MessageSquare,Share2,Send,Mail} from 'lucide-r
 import {Thumbnail} from './art'
 import {Author,More,Reaction,share as shareLink,type Actions} from './social'
 import {Labels,Remakes} from './board'
-import {elapsed} from './board-data'
+import {elapsed,formatCount} from './board-data'
 import {Badge,BeforeAfter,Preview,Adoption} from './community'
 import {type Data,type Item,type Ranked,allowed,software,split,lines,link,messageHref,lineage,rankMatches,tally,countOf} from './model'
 const Discussion=dynamic(()=>import('./discussion'),{ssr:false,loading:()=><div className="skeleton line"/>})
@@ -64,7 +64,7 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
   {b.topic&&b.status==='Poll'&&<div className="poll">{tasks.map(t=>{let votes=ev.by('poll',id).filter(e=>e.body===t),n=votes.length;return <button className="btn" key={t} aria-pressed={votes.some(e=>e.user===me)} onClick={()=>a.act('poll',id,t)}>{t}<small>{n}</small></button>})}</div>}
   <div className="interact actions">
   <Reaction a={a} id={id} count={count('vote',id)}/>
-  <a href="#discussion" onClick={()=>requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.replybox textarea')?.focus())}><MessageSquare/>{count('comment',id)} <span>{count('comment',id)===1?'Reply':'Replies'}</span></a>
+  <a href="#discussion" onClick={()=>requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.replybox textarea')?.focus())}><MessageSquare/>{formatCount(count('comment',id))} <span>{count('comment',id)===1?'Reply':'Replies'}</span></a>
   {!b.topic&&<Remakes a={a} items={builds} x={b}/>}
   {!b.topic&&allowed(b)&&<a href={'/combine?parents='+id}><Combine/><span>Combine</span></a>}
   <button onClick={()=>void shareLink(b.title,url)}><Share2/><span>Share</span></button>

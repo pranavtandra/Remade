@@ -51,6 +51,10 @@ export function elapsed(date:number){let m=Math.floor((Date.now()-date)/60000);r
 /** Relative time for bylines: "4h ago", "just now". */
 export function ago(date:number){const e=elapsed(date);return e==='now'?'just now':e+' ago'}
 
+const compact=new Intl.NumberFormat('en',{notation:'compact'})
+/** A count as it fits a narrow button: 999, 1.2K, 35K, 889K, 1.5M (at most four characters below a billion). */
+export const formatCount=(n:number)=>compact.format(n)
+
 export type Lookup={title:string,href:string,group:string}
 export function lookup(d:Data,term:string){
   const q=term.toLowerCase(),matches=(v:string)=>v.toLowerCase().includes(q)

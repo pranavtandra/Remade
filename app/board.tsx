@@ -1,9 +1,9 @@
 import {useState,useEffect,useRef,type ReactNode} from 'react'
 import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
 import {Thumbnail} from './art'
-import {Author,Avatar,More,Reaction,Dialog,short,isHidden,type Actions} from './social'
+import {Author,Avatar,More,Reaction,Dialog,isHidden,type Actions} from './social'
 import {allowed,lineage,link,tagsFor,TREND_RANGES,type Item,type IndexItem,type Data,type BoardMeta} from './model'
-import {ago,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
+import {ago,formatCount,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
 
 export function Labels({x}:{x:Item}){return <div className="labels">{tagsFor(x).slice(0,3).map(t=><a key={t} href={'/search?tag='+encodeURIComponent(t)}>{t}</a>)}</div>}
 /** Concise empty state: text and an optional next step, no illustration. */
@@ -32,7 +32,7 @@ return <article className="post">
 <h2 className="post-title"><a href={path}>{x.title}</a></h2>
 {x.summary&&<p className="excerpt">{x.summary}</p>}
 {extra&&<div className="post-extra">{extra}</div>}
-<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{short(replies)}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
+<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{formatCount(replies)}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
 </div></article>}
 
 /** Feed presentation: compact list rows or an image grid. Stored per browser. */
@@ -109,6 +109,6 @@ function NeedsHelp({board,a}:{board:BoardMeta,a:Actions}){
   return <section className="needs-help" aria-labelledby="help-title"><h2 id="help-title">Needs help</h2>
   {list.length?<ul className="questions">{list.map(x=><li key={x.id}><Avatar user={x.user} size={36}/><div><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time></p>
   <a className="question" href={link(x)}>{x.title}</a>
-  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{x.replies} {x.replies===1?'reply':'replies'}</a><a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a></p></div></li>)}</ul>
+  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{formatCount(x.replies)} {x.replies===1?'reply':'replies'}</a><a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a></p></div></li>)}</ul>
   :<p className="muted empty-side">No open questions right now.</p>}
   <a className="see-all" href="/?sort=Needs+help">See all questions<ArrowRight aria-hidden="true"/></a></section>}
