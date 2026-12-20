@@ -17,21 +17,22 @@ return <><button className="remake" onClick={()=>O(true)} aria-label={action?'Re
 {open&&<Dialog close={()=>O(false)} title="Project lineage">{rows.map(([role,y])=><p key={y.id} className="lineage-row"><span className="muted">{role}</span><a href={link(y)}><b>{y.title}</b> by @{y.user}</a></p>)}{!n&&<p className="muted">Be the first to take this project further.</p>}<div className="row">{allowed(x)&&<a className="primary" href={a.auth(link(x)+'/remake')}>Remake this build</a>}<a className="btn" href={link(x)+'/lineage'}>View full lineage</a></div></Dialog>}</>}
 
 /**
- * One project in a feed. The whole row opens the project page (the title link stretches over it);
- * the byline links and the action buttons sit above that link and never navigate by accident.
+ * One project in a feed, as a card: upvote column, cover image, then byline, title, description and actions.
+ * The whole card opens the project page (the title link stretches over it); every link and button sits
+ * above that link and never navigates by accident.
  */
 export function Post({x,a,items,votes,replies,extra}:{x:Item,a:Actions,items:IndexItem[],votes:number,replies:number,extra?:ReactNode}){
 const [reveal,R]=useState(false),path=link(x)
-if(!reveal&&isHidden(a,x.user))return <div className="post hidden-post">Post hidden · You muted or blocked this creator. <button onClick={()=>R(true)}>Show post</button></div>
+if(!reveal&&isHidden(a,x.user))return <div className="hidden-post">Post hidden · You muted or blocked this creator. <button onClick={()=>R(true)}>Show post</button></div>
 return <article className="post">
 <div className="vote-col"><Reaction a={a} id={x.id} count={votes}/></div>
 <a className="thumb" href={path} tabIndex={-1} aria-hidden="true"><Thumbnail x={x}/></a>
 <div className="post-main">
-<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'} x={x}/></div>
+<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a className="post-author" href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a className="post-community" href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'} x={x}/></div>
 <h2 className="post-title"><a href={path}>{x.title}</a></h2>
 {x.summary&&<p className="excerpt">{x.summary}</p>}
 {extra&&<div className="post-extra">{extra}</div>}
-<div className="actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{replies}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
+<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{replies}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
 </div></article>}
 
 /** Feed presentation: compact list rows or an image grid. Stored per browser. */

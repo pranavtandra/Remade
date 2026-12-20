@@ -41,6 +41,8 @@
   --bar-h: 54px;
   --gutter: 16px;
   --radius: 8px;
+  --radius-card: 14px;
+  --radius-thumb: 12px;
   --speed: 140ms;
   /* Legacy aliases still referenced by older markup */
   --paper: var(--bg);
@@ -330,20 +332,20 @@ button.icon[aria-pressed=true] { background: var(--selected); }
   position: relative;
   display: grid; grid-template-columns: 56px var(--thumb-w) minmax(0, 1fr); column-gap: 20px; align-items: start;
   padding: 16px 20px 16px 0;
-  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card);
   transition: border-color var(--speed);
 }
 .posts .post:hover { border-color: var(--strong); }
 .vote-col { display: flex; align-items: center; justify-content: center; align-self: stretch; border-right: 1px solid var(--border); }
-.vote-col .reaction { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; min-height: 60px; padding: 6px 4px; border-radius: 10px; font-size: 17px; font-weight: 700; line-height: 1.2; color: var(--text); transition: background var(--speed); }
+.vote-col .reaction { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; min-height: 60px; padding: 6px 4px; border-radius: 10px; font-size: 17px; font-weight: 700; line-height: 1.2; color: var(--text); }
 .vote-col .reaction:hover { background: var(--hover); }
 .vote-col .reaction svg { width: 22px; height: 22px; stroke-width: 2; }
 .thumb {
-  display: block; width: 100%; aspect-ratio: 228 / 118; overflow: hidden;
-  border-radius: 8px; background: var(--surface);
+  display: block; width: 100%; overflow: hidden;
+  border-radius: var(--radius); background: var(--surface);
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
-.post .thumb { aspect-ratio: 1.6; border-radius: 12px; }
+.post .thumb { aspect-ratio: 1.6; border-radius: var(--radius-thumb); }
 .post .thumb img { transition: opacity var(--speed); }
 .post .thumb:hover img { opacity: .92; }
 .fallback { display: grid; place-items: center; width: 100%; height: 100%; background: var(--surface); color: var(--strong); }
@@ -353,34 +355,43 @@ button.icon[aria-pressed=true] { background: var(--selected); }
 .post-head > .avatar { flex: none; }
 .post-head .meta { flex: 1; flex-wrap: nowrap; align-items: center; gap: 0 6px; overflow: hidden; font-size: 14px; color: var(--muted); }
 .post-head .meta > * { flex: none; white-space: nowrap; }
-.post-head .meta > a:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
-.post-head .more { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin-right: -8px; border-radius: 8px; color: var(--text-2); transition: background var(--speed), color var(--speed); }
+.post-head .meta > .post-author, .post-head .meta > .post-community { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.post-head .meta > .post-author { color: var(--text-2); }
+.post-head .meta a:focus-visible { outline-offset: -2px; }
+.post-head .more { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; margin-right: -8px; border-radius: var(--radius); color: var(--text-2); }
 .post-head .more:hover, .post-head .more[aria-expanded=true] { background: var(--hover); color: var(--text); }
 .post-head .more svg { width: 20px; height: 20px; stroke-width: 2.2; }
 .post-title { margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .post-title a { color: var(--text); }
 .post-title a::after { content: ""; position: absolute; inset: 0; z-index: 0; }
 .post-title a:focus-visible { outline: none; }
-.post-title a:focus-visible::after { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 14px; }
-.thumb, .vote-col > *, .post-head a, .post-head .more, .actions a, .actions button, .post .draft-badge, .post-extra { position: relative; z-index: 1; }
+.post-title a:focus-visible::after { outline: 2px solid var(--text); outline-offset: -2px; border-radius: var(--radius-card); }
+.thumb, .vote-col > *, .post-head a, .post-head .more, .post-actions > a, .actions-end > button, .post .draft-badge, .post-extra { position: relative; z-index: 1; }
 .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 15px; color: #d4d4d4; line-height: 1.4; white-space: normal; min-width: 0; }
 body.light .meta { color: var(--text-2); }
 .meta > span[aria-hidden] { color: var(--muted); }
 .meta a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.post-head .meta a:hover { color: var(--text); }
 .excerpt { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text-2); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .post-extra { margin-top: 8px; font-size: 14px; color: var(--text-2); }
 .post-extra p { margin: 4px 0 0; }
-.actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: auto -8px 0; padding-top: 10px; color: var(--text); }
+.post-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: auto -8px 0; padding-top: 10px; color: var(--text); }
 .actions-end { display: flex; align-items: center; gap: 12px; }
-.actions a, .actions button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px; border-radius: 8px; font-size: 15px; font-weight: 500; color: var(--text); transition: background var(--speed); }
-.actions a:hover, .actions button:hover { background: var(--hover); }
-.actions svg { width: 19px; height: 19px; stroke-width: 1.8; }
+/* Child combinators only: the Remake button's lineage <dialog> renders inside .actions-end and keeps its own styles. */
+.post-actions > a, .actions-end > button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px; border-radius: var(--radius); font-size: 15px; font-weight: 500; color: var(--text); }
+.post-actions > a:hover, .actions-end > button:hover { background: var(--hover); }
+.post-actions > a svg, .actions-end > button svg { width: 19px; height: 19px; stroke-width: 1.8; }
+/* The project page's action bar (.interact.actions in project.tsx); unchanged from before the card redesign. */
+.actions { display: flex; align-items: center; gap: 4px 22px; margin-top: 8px; margin-left: -8px; font-size: 17px; font-weight: 600; color: var(--text); }
+.actions > a, .actions > button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: 6px; font-size: 17px; font-weight: 600; color: var(--text); }
+.actions > a:hover, .actions > button:hover { background: var(--hover); }
+.actions svg { width: 21px; height: 21px; stroke-width: 1.9; }
+.actions .more svg { width: 24px; height: 24px; stroke-width: 2.4; }
 .reaction[aria-pressed=true] { background: var(--selected); }
 .reaction.vote[aria-pressed=true] svg { stroke-width: 2.8; }
 .reaction:active { opacity: .75; }
 .draft-badge { font: 600 11px/1.6 var(--mono); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--warn); color: var(--warn); align-self: center; }
-.post.hidden-post { display: block; min-height: 0; padding: 14px 18px; color: var(--muted); font-size: 14px; }
+.hidden-post { padding: 14px 18px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--muted); font-size: 14px; }
+.posts.grid .hidden-post { border: 0; background: none; padding: 0; }
 
 /* ---------- Grid view: the same parts, stacked; upvote moves into the action row ---------- */
 .posts.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 22px 18px; padding: 10px 12px 0 20px; }
@@ -388,19 +399,22 @@ body.light .meta { color: var(--text-2); }
 .posts.grid .post-main { display: contents; }
 .posts.grid .thumb { grid-area: thumb; aspect-ratio: 16 / 10; margin-bottom: 10px; }
 .posts.grid .post-head { grid-area: head; margin: 0 0 4px; }
-.posts.grid .post-head .meta { font-size: 13px; }
+.posts.grid .post-head { align-items: flex-start; }
+.posts.grid .post-head > .avatar { margin-top: 1px; }
+.posts.grid .post-head .meta { flex-wrap: wrap; font-size: 13px; }
 .posts.grid .post-title { grid-area: title; font-size: 17px; margin-bottom: 2px; }
 .posts.grid .post-extra { grid-area: extra; }
 .posts.grid .vote-col { grid-area: vote; border: 0; justify-content: flex-start; }
 .posts.grid .vote-col .reaction { flex-direction: row; gap: 6px; min-height: 36px; margin-left: -8px; padding: 4px 8px; font-size: 15px; font-weight: 600; }
 .posts.grid .vote-col .reaction svg { width: 19px; height: 19px; }
-.posts.grid .excerpt, .posts.grid .actions .save span, .posts.grid .actions .remake span { display: none; }
-.posts.grid .actions { grid-area: actions; margin: 0 -8px 0 0; padding: 0; }
+.posts.grid .excerpt, .posts.grid .actions-end > button span { display: none; }
+.posts.grid .post-actions { grid-area: actions; margin: 0 -8px 0 0; padding: 0; }
 .posts.grid .actions-end { gap: 2px; }
-.posts.grid .actions a, .posts.grid .actions button { min-height: 36px; }
+.posts.grid .post-actions > a, .posts.grid .actions-end > button { min-height: 36px; }
 
-/* Loading cards: same shape as a post */
-.skeleton-post { pointer-events: none; grid-template-columns: var(--thumb-w) minmax(0, 1fr); padding-left: 16px; }
+/* Loading cards: the card outline with an image and three text lines (no vote column). */
+.skeleton-post { pointer-events: none; grid-template-columns: var(--thumb-w) minmax(0, 1fr); grid-template-areas: none; padding-left: 16px; }
+.posts .post.skeleton-post .thumb { grid-area: auto; }
 .posts.grid .skeleton-post { display: flex; flex-direction: column; gap: 10px; padding: 0; }
 .skeleton-post .thumb, .skeleton-post i { background: var(--surface); animation: pulse 1.4s ease-in-out infinite; }
 .skeleton-post > span:last-child { display: grid; gap: 10px; padding-top: 4px; }
@@ -739,6 +753,7 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
   .sorts a { font-size: 20px; }
   .post-title { font-size: 22px; }
   .excerpt { font-size: 16px; }
+  .actions > a, .actions > button { font-size: 18px; }
   .discovery { padding-left: 28px; }
   .discovery h2 { font-size: 29px; }
   .trending .range select { font-size: 19px; }
@@ -756,9 +771,11 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
 /* Small desktop: a little narrower everywhere */
 @media (max-width: 1439px) {
   :root { --nav-w: 210px; --rail-w: 310px; }
+  .actions { gap: 4px 14px; }
 }
 @media (max-width: 1279px) {
   :root { --nav-w: 200px; --rail-w: 290px; }
+  .actions > a, .actions > button { font-size: 16px; }
   .discovery { padding-left: 20px; padding-right: 18px; }
   .discovery h2 { font-size: 22px; }
 }
@@ -791,7 +808,7 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
 
 /* Mobile: drawer navigation, natural page scrolling */
 @media (max-width: 767px) {
-  :root { --nav-w: 280px; --gutter: 12px; --top-h: auto; }
+  :root { --nav-w: 280px; --gutter: 12px; --top-h: auto; --radius-card: 12px; --radius-thumb: 10px; }
   .app { display: block; height: auto; overflow: visible; }
   .sidebar {
     position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(82vw, 300px);
@@ -834,26 +851,29 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
   button.icon svg { width: 21px; height: 21px; }
   .feed { overflow: visible; padding: 0 0 32px; }
   .feed-head { margin: 0; padding: 14px 14px; flex-direction: column; }
-  /* Cards: upvote column on the left; thumbnail beside byline and title; description and actions below. */
+  /* Cards: upvote column on the left; byline across the top, thumbnail beside the title, description and actions below. */
   .posts.list { gap: 10px; padding: 10px 10px 4px; }
-  .page .posts.list { padding: 0; }
-  .posts.list .post, .page .posts .post { --thumb-w: 92px; grid-template-columns: 48px var(--thumb-w) minmax(0, 1fr); grid-template-areas: "vote head head" "vote thumb title" "vote excerpt excerpt" "vote extra extra" "vote actions actions"; column-gap: 12px; align-items: start; padding: 12px 12px 4px 0; border-radius: 12px; }
+  .posts.list .post, .page .posts .post { --thumb-w: 92px; grid-template-columns: 48px var(--thumb-w) minmax(0, 1fr); grid-template-areas: "vote head head" "vote thumb title" "vote excerpt excerpt" "vote extra extra" "vote actions actions"; column-gap: 12px; align-items: start; padding: 12px 12px 4px 0; }
   .posts.list .post-main, .page .posts .post-main { display: contents; }
   .posts.list .vote-col, .page .posts .vote-col { grid-area: vote; align-self: stretch; margin-bottom: 8px; }
-  .posts.list .thumb, .page .posts .thumb { grid-area: thumb; aspect-ratio: 4 / 3; border-radius: 10px; }
+  .posts.list .thumb, .page .posts .thumb { grid-area: thumb; aspect-ratio: 4 / 3; }
   .posts.list .post-head, .page .posts .post-head { grid-area: head; margin: -6px 0 6px; }
   .posts.list .post-head .meta, .page .posts .post-head .meta { font-size: 13px; }
   .posts.list .post-title, .page .posts .post-title { grid-area: title; align-self: center; font-size: 16px; margin: 0; -webkit-line-clamp: 3; }
   .posts.list .excerpt, .page .posts .excerpt { grid-area: excerpt; font-size: 14px; margin-top: 10px; }
   .posts.list .post-extra, .page .posts .post-extra { grid-area: extra; }
-  .posts.list .actions, .page .posts .actions { grid-area: actions; margin: 4px -4px 0 -8px; padding: 0; }
-  .posts.list .skeleton-post { grid-template-columns: var(--thumb-w) minmax(0, 1fr); padding: 12px; }
-  .actions a, .actions button { min-width: 44px; min-height: 44px; justify-content: center; padding: 4px 10px; }
-  .actions-end { gap: 4px; }
-  .post-head .more { width: 44px; height: 44px; margin-right: -12px; }
+  .posts.list .post-actions, .page .posts .post-actions { grid-area: actions; margin: 4px -4px 0 -8px; padding: 0; }
+  .posts.list .skeleton-post { grid-template-columns: var(--thumb-w) minmax(0, 1fr); grid-template-areas: none; padding: 12px; }
+  /* 44px touch targets in list cards */
+  :is(.posts.list, .page .posts) :is(.post-actions > a, .actions-end > button) { min-width: 44px; min-height: 44px; justify-content: center; padding: 4px 10px; }
+  :is(.posts.list, .page .posts) .actions-end { gap: 4px; }
+  :is(.posts.list, .page .posts) .post-head .more { width: 44px; height: 44px; margin-right: -12px; }
+  .actions > a, .actions > button { font-size: 15px; min-height: 44px; padding: 4px 10px; }
+  .actions svg { width: 20px; height: 20px; }
+  .actions .save span, .actions .remake span { display: none; }
+  .actions .more { margin-left: auto; }
   .posts.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; padding: 12px; }
-  .posts.grid .actions a, .posts.grid .actions button { padding: 4px 6px; }
-  .posts.grid .post-head .more { width: 36px; height: 36px; margin-right: -8px; }
+  .posts.grid .post-actions > a, .posts.grid .actions-end > button { padding: 4px 6px; }
   .posts.grid .post-title { font-size: 15px; }
   .discovery { border: 0; padding: 0; }
   .split.project > .side-rail { padding: 20px 14px 40px; }
@@ -882,7 +902,7 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
   .posts.list .post { --thumb-w: 76px; column-gap: 10px; }
 }
 @media (max-width: 359px) {
-  .posts.list .actions .save span, .posts.list .actions .remake span { display: none; }
+  .posts.list .actions-end > button span { display: none; }
 }
 
 /* Short desktop windows: compact the navigation before anything is cut off */
