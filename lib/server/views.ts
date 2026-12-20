@@ -139,7 +139,8 @@ async function board(view: View, path: string): Promise<BoardMeta> {
   for (const r of rels) if (shown.includes(r.parent_id)) remakes[r.parent_id] = (remakes[r.parent_id] || 0) + 1;
 
   // Sidebar lists.
-  const published = (c: string) => view.sb.from("projects").select(CARD_SELECT).eq("visibility", "published").eq("community", c).eq("kind", "project");
+  // Optional lists do not retry: a struggling database should not hold the whole feed for seconds.
+  const published = (c: string) => view.sb.from("projects").select(CARD_SELECT).eq("visibility", "published").eq("community", c).eq("kind", "project").retry(false);
   const side = community === "software"
     ? [
         published("software").eq("status", "Open for Adoption").order("published_at", { ascending: false }).limit(4),
@@ -150,17 +151,16 @@ async function board(view: View, path: string): Promise<BoardMeta> {
       ? [published("hardware").neq("original_purpose", "").order("published_at", { ascending: false }).limit(60)]
       : [];
   const extraIds = new Set<string>();
-  for (const { data } of await bestEffort("Optional list unavailable: featured lists", () => checkedAll(side), []))
+  for (const { data } of await optionalList("featured lists", () => checkedAll(side), []))
     for (const r of (data || []) as unknown as ProjectRow[]) extraIds.add(r.id), view.add([r]);
   view.order = shown.filter((id) => view.items.has(id));
 
   // Sidebar and search extras: a failure here empties that list instead of failing the whole feed.
-  const optional = <T,>(name: string, run: () => Promise<T>, fallback: T) => bestEffort("Optional list unavailable: " + name, run, fallback);
   const [popular, makers, trending, questions] = await Promise.all([
-    optional("popular tags", () => popularTags(view, scope, page === "topics" ? 50 : 6), []),
-    optional("matching makers", () => matchingMakers(view, q), []),
-    optional("trending topics", () => trendingTopics(view, scope), noTrending()),
-    optional("open questions", () => openQuestions(view, scope), []),
+    optionalList("popular tags", () => popularTags(view, scope, page === "topics" ? 50 : 6), []),
+    optionalList("matching makers", () => matchingMakers(view, q), []),
+    optionalList("trending topics", () => trendingTopics(view, scope), noTrending()),
+    optionalList("open questions", () => openQuestions(view, scope), []),
   ]);
   await view.reactions(shown);
 
@@ -182,23 +182,27 @@ async function board(view: View, path: string): Promise<BoardMeta> {
 
 const noTrending = (): BoardMeta["trending"] => Object.fromEntries(TREND_RANGES.map(([, days]) => [days, []]));
 
+/** A sidebar or search extra: on failure it is logged and shows `fallback` instead of failing the feed. */
+const optionalList = <T,>(name: string, run: () => Promise<T>, fallback: T) =>
+  bestEffort("Optional list unavailable: " + name, run, fallback);
+
 /** Most-used tags in scope (see popular_tags). Throws on failure. */
 async function popularTags(view: View, scope: string | null, limit: number): Promise<[string, number][]> {
-  const { data } = await view.sb.rpc("popular_tags", { p_community: scope, p_limit: limit }).throwOnError();
+  const { data } = await view.sb.rpc("popular_tags", { p_community: scope, p_limit: limit }).retry(false).throwOnError();
   return ((data || []) as { tag: string; uses: number }[]).map((t) => [t.tag, Number(t.uses)]);
 }
 
 /** Usernames matching a search, for the "people" row of search results. Throws on failure. */
 async function matchingMakers(view: View, q: string): Promise<string[]> {
   if (!q) return [];
-  const { data } = await view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8).throwOnError();
+  const { data } = await view.sb.from("profiles").select("username").ilike("username", "%" + like(q) + "%").limit(8).retry(false).throwOnError();
   return ((data || []) as { username: string }[]).map((m) => m.username);
 }
 
 /** Trending topics for every sidebar range in one RPC (see 010_discovery.sql). Throws on failure. */
 async function trendingTopics(view: View, scope: string | null): Promise<BoardMeta["trending"]> {
   const out = noTrending();
-  const { data } = await view.sb.rpc("trending_topics", { p_community: scope, p_limit: 5 }).throwOnError();
+  const { data } = await view.sb.rpc("trending_topics", { p_community: scope, p_limit: 5 }).retry(false).throwOnError();
   for (const r of (data || []) as { days: number; tag: string; uses: number }[]) out[r.days ? String(r.days) : ""]?.push([r.tag, Number(r.uses)]);
   return out;
 }
@@ -210,7 +214,7 @@ async function trendingTopics(view: View, scope: string | null): Promise<BoardMe
 async function openQuestions(view: View, scope: string | null): Promise<Question[]> {
   const select = "id,title,published_at,comment_count,owner:profiles!projects_owner_id_fkey(username)";
   const open = () => {
-    let query = view.sb.from("projects").select(select).eq("visibility", "published").eq("kind", "discussion").is("accepted_comment_id", null);
+    let query = view.sb.from("projects").select(select).eq("visibility", "published").eq("kind", "discussion").is("accepted_comment_id", null).retry(false);
     if (scope) query = query.or("community.eq." + scope + ",cross_post.eq.true");
     return query;
   };

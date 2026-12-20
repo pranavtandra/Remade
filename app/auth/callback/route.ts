@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
   const github = data.user?.identities?.find((i) => i.provider === "github")?.identity_data?.user_name;
   if (data.user && typeof github === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(github)) {
     const { error } = await supabase.from("profiles").update({ github_username: github }).eq("id", data.user.id).eq("github_username", "");
-    if (error) console.warn("[Remade] Optional GitHub profile sync failed");
+    if (error) logFailure("Optional GitHub profile sync failed", error);
   }
 
   return NextResponse.redirect(new URL(next, url.origin));

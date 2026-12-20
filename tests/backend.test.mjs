@@ -101,7 +101,7 @@ mock.module("../lib/supabase/server.ts", {
               const table = new URL(url).pathname.split("/").pop();
               if (init.method !== "GET") writes.push(table);
               if (failOnly) {
-                if (failOnly(table, decodeURIComponent(url)))
+                if (failOnly(table, new URL(url).searchParams))
                   return Response.json({ message: "internal-test-detail" }, { status: 503 });
                 if (table !== "profiles")
                   return Response.json(init.method === "HEAD" ? null : [], { headers: { "content-range": "0-0/0" } });
@@ -157,12 +157,14 @@ test("database outage returns a redacted 503 and logs the cause on the server", 
 });
 test("failing sidebar lists leave them empty instead of failing the feed", async () => {
   // Every optional list on a software search page fails; the feed query itself succeeds.
-  failOnly = (table, url) =>
+  // Picked by table and filter values, not URL text: the people search, the open-questions query and
+  // the software community's featured lists are the only queries with these filters.
+  failOnly = (table, params) =>
     table === "popular_tags" ||
     table === "trending_topics" ||
-    url.includes("username=ilike") ||
-    url.includes("kind=eq.discussion") ||
-    (table === "projects" && url.includes("community=eq.software") && url.includes("kind=eq.project"));
+    (table === "profiles" && params.get("username")?.startsWith("ilike.")) ||
+    (table === "projects" && params.get("kind") === "eq.discussion") ||
+    (table === "projects" && params.get("kind") === "eq.project" && params.get("community") === "eq.software");
   const log = mock.method(console, "error", () => {});
   try {
     const response = await post({ path: "/software?q=fan" });

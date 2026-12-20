@@ -135,8 +135,9 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
  * Cleanup once a write has been decided: the post is already saved, deleted or rejected, so a storage
  * error here is logged and leaves an orphaned file rather than reporting the write as failed.
  */
-const tidyFiles = (ctx: Ctx, paths: (string | null | undefined)[]) =>
-  bestEffort("Could not remove unused images", () => removeOwnFiles(ctx, paths), undefined);
+function tidyFiles(ctx: Ctx, paths: (string | null | undefined)[]) {
+  return bestEffort("Could not remove unused images", () => removeOwnFiles(ctx, paths));
+}
 
 async function remove(ctx: Ctx, id: unknown) {
   if (!isUuid(id)) fail("Unknown post.");

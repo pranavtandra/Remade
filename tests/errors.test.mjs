@@ -20,9 +20,12 @@ test("error summaries include the cause chain", () => {
 test("error summaries stop on cyclic or unreadable errors", () => {
   const loop = new Error("loop");
   loop.cause = loop;
-  assert.match(describeError(loop), /…$/);
+  // The error itself, five causes, then a cut-off marker.
+  assert.equal(describeError(loop), Array(6).fill("Error loop").concat("…").join(" <- "));
   const hostile = { get message() { throw new Error("no"); } };
   assert.equal(describeError(hostile), "(unreadable error)");
+  // A cause that cannot be read keeps what was already summarised.
+  assert.equal(describeError(new Error("outer", { cause: hostile })), "Error outer <- (unreadable error)");
 });
 
 test("best-effort work returns its fallback and logs instead of throwing", async (t) => {
