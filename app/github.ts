@@ -1,3 +1,5 @@
+import { githubRepo } from "./model";
+
 /**
  * Import public metadata for a GitHub repository. A token typed by the member is used for this request
  * only and is never stored or logged; the optional server GITHUB_TOKEN only raises public rate limits.
@@ -6,14 +8,13 @@
 export async function repository(input: string, userToken?: string) {
   const token = userToken || process.env.GITHUB_TOKEN || "";
   let limited = false;
-  const parts = String(input).match(
-    /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/?$/,
-  );
-  if (!parts || parts.slice(1).some((x) => /^\.+$/.test(x)))
+  const repo = githubRepo(input);
+  if (!repo)
     return Response.json({
       error: "Enter a public https://github.com/owner/repository URL.",
     });
-  let base = "/repos/" + parts[1] + "/" + parts[2];
+  const [owner, name] = repo;
+  let base = "/repos/" + owner + "/" + name;
   async function get(path: string) {
     let res = await fetch("https://api.github.com" + path, {
       redirect: "error",

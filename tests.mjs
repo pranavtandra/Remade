@@ -4,6 +4,8 @@ import { safeNext, authNext } from "./lib/redirect.ts";
 import {
   blank,
   coverage,
+  githubRepo,
+  isGithubRepo,
   draftDefaults,
   switchCommunity,
   retype,
@@ -32,6 +34,23 @@ const fan = {
   materials: "Laptop fan, Wood, USB cable",
   kg: "2",
 };
+test("GitHub repository links", () => {
+  assert.deepEqual(githubRepo("https://github.com/owner/repo"), ["owner", "repo"]);
+  assert.deepEqual(githubRepo("https://github.com/owner/my.repo/"), ["owner", "my.repo"]);
+  assert.deepEqual(githubRepo("https://github.com/.github/repo."), [".github", "repo."]);
+  assert.deepEqual(githubRepo("https://github.com/my_org/my-repo"), ["my_org", "my-repo"]);
+  assert.equal(isGithubRepo("https://github.com/owner/repo"), true);
+  for (const bad of [
+    "https://github.com/owner/..", "https://github.com/../repo", "https://github.com/owner/.",
+    "https://github.com/owner/...", "https://github.com/owner/../", "https://GitHub.com/owner/repo",
+    " https://github.com/owner/repo",
+    "http://github.com/owner/repo", "https://github.com/owner", "https://gitlab.com/owner/repo",
+    "https://github.com/owner/repo/tree/main", "https://github.com/owner/repo?x=1", "https://github.com/owner/repo#readme",
+    "https://github.com/owner/repo//", "https://github.com@evil.example/owner/repo",
+  ])
+    assert.equal(isGithubRepo(bad), false, bad);
+});
+
 test("Material aliases and coverage", () => {
   assert.equal(
     coverage("computer cooling fan, scrap wood, old USB cable", fan).score,

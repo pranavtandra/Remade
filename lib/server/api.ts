@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { repository } from "../../app/github";
 import { identify } from "../../app/identify";
 import type { Viewer } from "../../app/model";
-import { oauthProviders } from "../supabase/env";
+import { oauthProviders, trustedAvatar } from "../supabase/env";
 import { isAuthOutage } from "../errors";
 import { unavailable } from "../supabase/runtime";
 import { createClient } from "../supabase/server";
@@ -23,7 +23,7 @@ async function loadViewer(sb: SupabaseClient): Promise<Viewer | null> {
   const providers = (claims.app_metadata as { providers?: string[] } | undefined)?.providers || [];
   return {
     id: p.id, email: typeof claims.email === "string" ? claims.email : "", username: p.username,
-    usernameConfirmed: p.username_confirmed, onboarded: p.onboarded, displayName: p.display_name, avatar: p.avatar_url,
+    usernameConfirmed: p.username_confirmed, onboarded: p.onboarded, displayName: p.display_name, avatar: p.avatar_url && trustedAvatar(p.avatar_url) ? p.avatar_url : "",
     bio: p.bio, website: p.website_url, github: p.github_username, location: p.location,
     interests: p.interests || [], communities: p.communities || [], providers,
   };
@@ -34,6 +34,8 @@ const error = (message: string, status = 400) => Response.json({ error: message 
 export async function handleSupabase(p: Record<string, unknown>) {
   const sb = await createClient();
   const viewer = await loadViewer(sb);
+  if (typeof p.expectedViewer === "string" && p.expectedViewer !== (viewer?.id || ""))
+    return error("Account changed. Reload before continuing.", 409);
   const ctx: Ctx = { sb, viewer };
   const action = p.action;
 

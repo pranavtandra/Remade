@@ -6,7 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bestEffort } from "../errors";
 import { randomUUID } from "node:crypto";
-import { FILTER_FIELDS, SORTS, type Lookup } from "../../app/board-data";
+import { FILTER_FIELDS, PERIODS, SORTS, type Lookup } from "../../app/board-data";
 import { asCommunity, safeDecode, split, USERNAME_PATTERN, type BoardMeta, type Data, type EventRow, type IndexItem, type Item, type NoticeType, type Question, type Viewer, TREND_RANGES } from "../../app/model";
 import { CARD_SELECT, FULL_SELECT, isUuid, toItem, type ProjectRow } from "./mapping";
 
@@ -98,6 +98,7 @@ async function base(view: View, allNotices: boolean) {
       return q;
     })(),
   ]);
+  v.communities = (joins.data || []).map((r) => r.community);
   joins.data?.forEach((r) => view.event("join", me, r.community));
   mutes.data?.forEach((r) => view.event("mute", me, r.community));
   (quiet.data as unknown as { target: { username: string } }[] | null)?.forEach((r) => view.event("quiet", me, r.target.username));
@@ -119,12 +120,13 @@ async function board(view: View, path: string): Promise<BoardMeta> {
   const scope = community ?? asCommunity(p.get("community")) ?? null;
   const sortParam = p.get("sort") || "Hot";
   const sort = Object.hasOwn(SORTS, sortParam) ? sortParam : "Hot";
+  const days = sort === "Top" && PERIODS.some(([, d]) => d === p.get("days")) ? Number(p.get("days")) : 0;
   const limit = Math.min(500, Math.max(12, Math.floor(Number(p.get("limit")) || 12)));
   const filters: Record<string, string> = {};
   for (const k of FILTER_FIELDS) if (p.get(k)) filters[k] = String(p.get(k)).slice(0, 200);
   const q = (p.get("q") || "").trim().slice(0, 200);
   const { data: ranked, error } = await view.sb.rpc("feed", {
-    p_community: scope, p_scoped: !!community, p_sort: sort, p_days: Number(p.get("days")) || 0,
+    p_community: scope, p_scoped: !!community, p_sort: sort, p_days: days,
     p_view: p.get("show") || null, p_query: q || null, p_tag: p.get("tag") || null, p_filters: filters, p_limit: limit, p_offset: 0,
   });
   if (error) throw new Error("Feed unavailable. Please retry.", { cause: error });
@@ -138,20 +140,6 @@ async function board(view: View, path: string): Promise<BoardMeta> {
   const remakes: Record<string, number> = {};
   for (const r of rels) if (shown.includes(r.parent_id)) remakes[r.parent_id] = (remakes[r.parent_id] || 0) + 1;
 
-  // Featured sidebar lists (optional; see optionalList).
-  const published = (c: string) => view.sb.from("projects").select(CARD_SELECT).eq("visibility", "published").eq("community", c).eq("kind", "project").retry(false);
-  const side = community === "software"
-    ? [
-        published("software").eq("status", "Open for Adoption").order("published_at", { ascending: false }).limit(4),
-        published("software").or("status.ilike.*contributor*,status.ilike.*maintainer*").order("published_at", { ascending: false }).limit(4),
-        published("software").neq("repo_url", "").order("vote_count", { ascending: false }).limit(4),
-      ]
-    : community === "hardware"
-      ? [published("hardware").neq("original_purpose", "").order("published_at", { ascending: false }).limit(60)]
-      : [];
-  const extraIds = new Set<string>();
-  for (const { data } of await optionalList("featured lists", () => checkedAll(side), []))
-    for (const r of (data || []) as unknown as ProjectRow[]) extraIds.add(r.id), view.add([r]);
   view.order = shown.filter((id) => view.items.has(id));
 
   const [popular, makers, trending, questions] = await Promise.all([
@@ -162,7 +150,7 @@ async function board(view: View, path: string): Promise<BoardMeta> {
   ]);
   await view.reactions(shown);
 
-  const indexIds = uniq([...shown, ...rels.flatMap((r) => [r.parent_id, r.child_id]), ...extraIds]);
+  const indexIds = uniq([...shown, ...rels.flatMap((r) => [r.parent_id, r.child_id])]);
   const index: IndexItem[] = view.list(indexIds).filter((x) => !x.topic).map((x) => ({
     id: x.id, title: x.title, user: x.user, parent: x.parent, extra: x.extra, community: x.community, status: x.status,
     license: x.license, permission: x.permission, repo: x.repo, original: x.original, topic: false, photos: x.photos.slice(0, 1),
@@ -243,14 +231,16 @@ async function relationsAround(view: View, ids: string[]) {
   if (!ok.length) return [];
   const list = ok.join(",");
   const { data: first } = await view.sb.from("project_relationships").select("child_id,parent_id").or(`parent_id.in.(${list}),child_id.in.(${list})`).limit(1000).throwOnError();
-  const parents = uniq((first || []).filter((r) => ok.includes(r.child_id)).map((r) => r.parent_id));
+  // Edges for a parent on the page already came back in the first query.
+  const parents = uniq((first || []).filter((r) => !ok.includes(r.parent_id)).map((r) => r.parent_id));
   const { data: siblings } = parents.length
     ? await view.sb.from("project_relationships").select("child_id,parent_id").in("parent_id", parents.slice(0, 100)).limit(1000).throwOnError()
     : { data: [] as { child_id: string; parent_id: string }[] };
-  const rels = [...(first || []), ...(siblings || [])] as { child_id: string; parent_id: string }[];
+  const rels = [...(first || []), ...(siblings || []).filter((r) => !ok.includes(r.child_id))] as { child_id: string; parent_id: string }[];
   await view.load(rels.flatMap((r) => [r.parent_id, r.child_id]));
   // Only count edges whose projects are visible.
-  return rels.filter((r) => view.items.has(r.parent_id) && view.items.has(r.child_id));
+  const published = (id: string) => view.items.has(id) && !view.items.get(id)?.draft;
+  return rels.filter((r) => published(r.parent_id) && published(r.child_id));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -278,8 +268,9 @@ async function project(view: View, id: string, compareWith?: string) {
   ]);
   const familyIds = ((family.data || []) as { id: string }[]).map((r) => r.id);
   const candidateIds = ((candidates.data || []) as { id: string }[]).map((r) => r.id);
-  await view.load(familyIds);
+  // load() skips existing ids, so fetch full fields before overlapping lineage cards.
   await view.load([...candidateIds, ...(compareWith ? [compareWith] : [])], FULL_SELECT);
+  await view.load(familyIds);
   if (item.credit) await view.load([item.credit]);
 
   // Embeddings for the project and its candidates refine matching when both sides have one.
@@ -290,7 +281,11 @@ async function project(view: View, id: string, compareWith?: string) {
     if (x) x.vector = v.embedding;
   }
   const a = analysis.data as { analysis: Record<string, string> } | null;
-  if (a && Object.keys(a.analysis || {}).length) item.analysis = a.analysis;
+  if (a) {
+    // The database permits arbitrary JSON objects. React renders only text here.
+    const entries = Object.entries(a.analysis || {}).filter(([, value]) => typeof value === "string");
+    if (entries.length) item.analysis = Object.fromEntries(entries);
+  }
 
   type C = { id: string; parent_id: string | null; body: string; vote_count: number; created_at: string; edited_at: string | null; deleted_at: string | null; author: { username: string } | null };
   for (const c of (comments.data || []) as unknown as C[]) {
@@ -342,7 +337,6 @@ async function bookmarks(view: View) {
   if (!v) return;
   const { data } = await view.sb.from("bookmarks").select("project_id").eq("user_id", v.id).order("created_at", { ascending: false }).limit(300).throwOnError();
   await view.load((data || []).map((r) => r.project_id));
-  await view.reactions(view.order);
 }
 
 async function inbox(view: View, other: string, ref: string | null) {
@@ -363,6 +357,9 @@ async function inbox(view: View, other: string, ref: string | null) {
       sb.from("conversation_members").update({ last_read_at: new Date().toISOString() }).eq("conversation_id", open).eq("user_id", v.id),
       sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("recipient_id", v.id).eq("type", "message").eq("link", "/messages/" + partner.get(open)).is("read_at", null),
     ]);
+    // base() ran before the read receipts were written.
+    for (const e of view.events)
+      if (e.kind === "notice" && e.type === "message" && e.ref === "/messages/" + partner.get(open)) e.read = true;
   }
   const refs = new Set<string>();
   if (convIds.length) {
@@ -436,7 +433,10 @@ export async function buildView(ctx: Ctx, path: string): Promise<Data> {
   else if (page === "matches") await project(view, id);
   else if (page === "compare") await project(view, id, url.searchParams.get("q") || undefined);
   else if (page === "profile") await profile(view, safeDecode(id) || view.me);
-  else if (page === "collections") await bookmarks(view);
+  else if (page === "collections") {
+    await bookmarks(view);
+    await view.reactions(view.order);
+  }
   else if (page === "messages") await inbox(view, safeDecode(id), url.searchParams.get("ref"));
   else if (page === "inventory" || page === "discover") await inventory(view);
   else if (page === "combine") await sources(view, url.searchParams, true);
@@ -446,7 +446,7 @@ export async function buildView(ctx: Ctx, path: string): Promise<Data> {
 
   const items = view.list();
   const usernames = uniq([...view.users, ...items.map((x) => x.maintainer)].filter(Boolean));
-  const profiles: Data["profiles"] = {};
+  const profiles: NonNullable<Data["profiles"]> = Object.create(null);
   for (const part of chunk(usernames)) {
     const { data } = await ctx.sb.from("profiles").select("username,display_name,avatar_url").in("username", part).throwOnError();
     for (const p of data || []) profiles[p.username] = { name: p.display_name, avatar: p.avatar_url };
@@ -484,7 +484,7 @@ export async function suggest(ctx: Ctx, term: string): Promise<Lookup[]> {
     ...(makers.data || []).map((m) => ({ title: m.username, href: "/profile/" + m.username, group: "Makers" })),
     ...((tags.data || []) as { tag: string }[]).filter((t) => t.tag.toLowerCase().includes(lower)).slice(0, n).map((t) => ({ title: t.tag, href: "/search?tag=" + encodeURIComponent(t.tag), group: "Tags" })),
     ...(discussions.data || []).map((x) => ({ title: x.title, href: href(x), group: "Discussions" })),
-    ...uniq((materials.data || []).flatMap((m) => split(m.materials)).filter((m) => m.toLowerCase().includes(lower))).slice(0, n).map((m) => ({ title: m, href: "/search?tag=" + encodeURIComponent(m), group: "Materials" })),
+    ...uniq((materials.data || []).flatMap((m) => split(m.materials)).filter((m) => m.toLowerCase().includes(lower))).slice(0, n).map((m) => ({ title: m, href: "/materials/" + encodeURIComponent(m), group: "Materials" })),
     ...(repos.data || []).map((r) => ({ title: r.repo_url, href: "/build/" + r.id, group: "Repositories" })),
   ];
   return out;

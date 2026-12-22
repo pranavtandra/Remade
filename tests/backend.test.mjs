@@ -68,6 +68,7 @@ test("local SQLite requires explicit opt-in and no partial Supabase settings", (
 // client factory is mocked. Queries use the Supabase SDK with a fake transport.
 registerHooks({
   resolve(name, ctx, next) {
+    if (name === "next/server") return next("next/server.js", ctx);
     if (name === "next/headers") return next("next/headers.js", ctx);
     if (
       name.startsWith(".") &&
@@ -83,7 +84,9 @@ for (const name of Object.keys(process.env))
   if (/^NEXT_PUBLIC_SUPABASE_(ANON|SERVICE_ROLE|SECRET)/.test(name))
     delete process.env[name];
 let signedIn = false;
+let transport;
 let sessionOffline = false;
+let callbackAuth;
 // When set, every request succeeds with an empty result except those this predicate picks, which return 503.
 let failOnly = null;
 // Requests the client re-sent after a failure (postgrest-js marks each retry with X-Retry-Count).
@@ -101,6 +104,7 @@ mock.module("../lib/supabase/server.ts", {
           global: {
             fetch: async (url, init) => {
               const table = new URL(url).pathname.split("/").pop();
+              if (transport) return transport(table, new URL(url).searchParams, init);
               if (init.method !== "GET") writes.push(table);
               if (new Headers(init.headers).has("X-Retry-Count")) retried.push(table);
               if (failOnly) {
@@ -121,6 +125,7 @@ mock.module("../lib/supabase/server.ts", {
           },
         },
       );
+      if (callbackAuth) Object.assign(sb.auth, callbackAuth);
       sb.auth.getClaims = async () =>
         sessionOffline
           ? { data: null, error: { status: 503 } }
@@ -181,7 +186,7 @@ test("failing sidebar lists leave them empty instead of failing the feed", async
     assert.deepEqual(board.questions, []);
     assert.ok(Object.values(board.trending).every((list) => list.length === 0));
     const logged = log.mock.calls.map((c) => c.arguments.join(" ")).join("\n");
-    for (const list of ["popular tags", "matching makers", "trending topics", "open questions", "featured lists"])
+    for (const list of ["popular tags", "matching makers", "trending topics", "open questions"])
       assert.match(logged, new RegExp("Optional list unavailable: " + list));
   } finally {
     failOnly = null;
@@ -217,4 +222,198 @@ test("runtime configuration loss fails before authentication", async () => {
   } finally {
     Object.assign(process.env, prod);
   }
+});
+
+// Record SDK requests and supply only the rows relevant to each sequence.
+const peerId = "22222222-2222-4222-8222-222222222222";
+const topicId = "33333333-3333-4333-8333-333333333333";
+const { blank } = await import("../app/model.ts");
+function scenario(t, respond = () => undefined) {
+  const requests = [];
+  const before = signedIn;
+  signedIn = true;
+  transport = (table, params, init) => {
+    const req = { table, params, method: init.method, headers: new Headers(init.headers), body: init.body && JSON.parse(init.body) };
+    requests.push(req);
+    const value = respond(req);
+    if (value instanceof Response) return value;
+    if (init.method === "HEAD") return new Response(null, { headers: { "content-range": "*/0" } });
+    const profile = { id, username: "fixture", communities: [] };
+    return Response.json(value ?? (table === "profiles" ? (init.method === "GET" ? [profile] : profile) : []));
+  };
+  t.after(() => { transport = undefined; signedIn = before; });
+  return requests;
+}
+
+test("a session switched in another tab cannot submit the previous member's form", async (t) => {
+  const calls = scenario(t);
+  const change = { path: "/settings", action: "profile", profile: { bio: "My bio" } };
+  assert.equal((await post({ ...change, expectedViewer: peerId })).status, 409);
+  assert.ok(calls.every((r) => r.method === "GET"));
+  assert.equal((await post({ ...change, expectedViewer: id })).status, 200);
+});
+
+test("malformed HTTPS demo links and duplicate poll choices are rejected before saving", async (t) => {
+  const calls = scenario(t);
+  const item = { ...blank, title: "Project", summary: "Summary", materials: "Fan", source: "Desk", original: "Cooler", use: "Vent" };
+  for (const patch of [{ demoUrl: "https://%" }, { topic: true, status: "Poll", tasks: "Red\nBlue\n Red " }]) {
+    const result = await post({ action: "publish", item: { ...item, ...patch } });
+    assert.equal(result.status, 400);
+    assert.ok(!calls.some((r) => r.table === "save_project"));
+  }
+});
+
+test("feed time windows apply to Top only, ignoring invalid values", async (t) => {
+  const calls = scenario(t);
+  for (const [query, days] of [["New&days=1", 0], ["Top&days=7", 7], ["Top&days=1e90", 0]]) {
+    assert.equal((await post({ path: "/?sort=" + query })).status, 200);
+    assert.equal(calls.filter((r) => r.table === "feed").at(-1).body.p_days, days);
+  }
+});
+
+test("opening the own profile loads saved cards and their reactions only once", async (t) => {
+  const calls = scenario(t, ({ table, params }) => {
+    if (table === "projects" && params.has("owner_id")) return [{ id: topicId, owner: { username: "fixture" } }];
+    if (table === "bookmarks") return [{ project_id: topicId }];
+    if (table === "project_votes") return [{ project_id: topicId }];
+  });
+  const view = await (await post({ path: "/profile/fixture" })).json();
+  for (const kind of ["save", "vote"]) assert.equal(view.events.filter((e) => e.kind === kind).length, 1);
+  assert.equal(calls.filter((q) => q.table === "project_votes").length, 1);
+});
+
+test("feed metrics de-duplicate shared lineage edges and omit private drafts", async (t) => {
+  const draft = "44444444-4444-4444-8444-444444444444";
+  const calls = scenario(t, ({ table, params }) => {
+    if (table === "feed") return [id, peerId].map((id) => ({ id, total: 2 }));
+    if (table === "projects" && params.has("id")) return [id, peerId, draft].filter((key) => params.get("id").includes(key))
+      .map((key) => ({ id: key, visibility: key === draft ? "draft" : "published", kind: "project" }));
+    if (table === "project_relationships") return [peerId, draft].map((child_id) => ({ child_id, parent_id: id }));
+  });
+  const view = await (await post({ path: "/" })).json();
+  assert.equal(view.board.metrics[id].remakes, 1);
+  assert.deepEqual(view.board.index.map((x) => x.id), [id, peerId]);
+  assert.equal(calls.filter((r) => r.table === "project_relationships").length, 1);
+});
+
+test("family members retain full match fields and malformed analysis values never reach React", async (t) => {
+  scenario(t, ({ table, params }) => {
+    if (table === "projects") return [{ id: params.get("id") === "eq." + id ? id : peerId, kind: "project",
+      ...(params.get("select").includes("reuse") && { reuse: "Portable code" }) }];
+    if (["project_family", "match_candidates"].includes(table)) return [{ id: peerId }];
+    if (table === "project_analysis" && params.get("project_id") === "eq." + id)
+      return [{ analysis: { inputs: "USB", outputs: { invalid: true } } }];
+  });
+  const { items } = await (await post({ path: "/build/" + id })).json();
+  assert.equal(items.find((p) => p.id === peerId).reuse, "Portable code");
+  assert.deepEqual(items.find((p) => p.id === id).analysis, { inputs: "USB" });
+});
+
+test("opening a conversation returns the updated unread state immediately", async (t) => {
+  const calls = scenario(t, ({ table, params, method }) => {
+    if (table === "conversation_members" && method === "GET") return [{ conversation_id: topicId, user: { username: "peer" } }];
+    if (table === "notifications" && method === "GET") return [{ id: peerId, type: "message", link: "/messages/peer", actor: { username: "peer" }, read_at: null }];
+    if (table === "messages" && params.has("conversation_id")) return [{ conversation_id: topicId, sender: { username: "peer" }, body: "hello" }];
+  });
+  const { events } = await (await post({ path: "/messages/peer" })).json();
+  assert.equal(events.some((e) => e.kind === "notice" && !e.read), false);
+  assert.equal(events.some((e) => e.kind === "message" && e.body === "hello"), true);
+  assert.ok(calls.some((q) => q.table === "notifications" && q.method === "PATCH"));
+});
+
+test("profile edits retain a provider avatar and return current fields and memberships", async (t) => {
+  const avatar = "https://avatars.githubusercontent.com/u/1";
+  scenario(t, ({ table, method, body }) => {
+    if (table === "profiles") {
+      const row = { id, username: "fixture", avatar_url: avatar, communities: [], ...body };
+      return method === "GET" ? [row] : row;
+    }
+    if (table === "community_memberships") return [{ community: "hardware" }];
+  });
+  const response = await post({ path: "/settings", action: "profile", profile: { avatar, bio: "Updated" } });
+  assert.equal(response.status, 200);
+  const { auth: { viewer } } = await response.json();
+  assert.equal(viewer.avatar, avatar);
+  assert.equal(viewer.bio, "Updated");
+  assert.deepEqual(viewer.communities, ["hardware"]);
+  const invalid = await post({ action: "profile", profile: { avatar: "https://example.org/untrusted" } });
+  assert.equal(invalid.status, 400);
+});
+
+test("old avatar removal waits for the profile write and only removes owned storage files", async (t) => {
+  const path = id + "/" + topicId + ".jpg";
+  const avatar = prod.NEXT_PUBLIC_SUPABASE_URL + "/storage/v1/object/public/avatars/" + path;
+  let fail = true;
+  const calls = scenario(t, ({ table, method }) => {
+    if (table === "profiles" && method === "GET") return [{ id, username: "fixture", avatar_url: avatar }];
+    if (table === "profiles" && fail) return Response.json({ code: "23505" }, { status: 409 });
+  });
+  const remove = () => post({ path: "/settings", action: "profile", profile: { avatar: "" } });
+  assert.equal((await remove()).status, 400);
+  assert.ok(!calls.some((r) => r.method === "DELETE"));
+  fail = false;
+  assert.equal((await remove()).status, 200);
+  assert.deepEqual(calls.filter((r) => r.method === "DELETE").map((r) => r.body.prefixes), [[path]]);
+});
+
+test("marking an upvote group read limits the update to its members", async (t) => {
+  const calls = scenario(t);
+  const read = (target) => post({ action: "read", path: "/notifications", target });
+  assert.equal((await read([id, topicId])).status, 200);
+  const patch = calls.find((r) => r.method === "PATCH");
+  assert.equal(patch.params.get("id"), "in.(" + id + "," + topicId + ")");
+  assert.equal((await read([])).status, 400);
+  assert.equal((await read("bogus")).status, 400);
+  assert.equal(calls.filter((q) => q.method === "PATCH").length, 1);
+  assert.equal((await read()).status, 200);
+});
+
+test("stale tabs send idempotent reaction writes and avoid redundant checks", async (t) => {
+  const calls = scenario(t, ({ table, method }) => {
+    if (table === "projects" && method === "HEAD")
+      return new Response(null, { headers: { "content-range": "*/1" } });
+  });
+  for (const kind of ["save", "vote"]) {
+    const table = kind === "vote" ? "project_votes" : "bookmarks";
+    for (const selected of [true, true, false, false]) {
+      const result = await post({ action: "event", path: "/settings", kind, target: topicId, body: "", ref: "", selected });
+      assert.equal(result.status, 200);
+      const write = calls.at(calls.findLastIndex(c => c.table === table));
+      assert.equal(write.method, selected ? "POST" : "DELETE");
+      if (selected) assert.match(write.headers.get("prefer"), /resolution=ignore-duplicates/);
+      else assert.equal(write.params.get("user_id"), "eq." + id);
+    }
+    assert.equal(calls.filter(c=>c.table===table).length,4);
+  }
+});
+
+test("community feed does not fetch unused featured cards", async t => {
+  const calls=scenario(t);
+  for (const path of ["/software","/hardware"]) assert.equal((await post({path})).status,200);
+  assert.ok(!calls.some(c=>c.table==="projects" && c.params.get("kind")==="eq.project"));
+});
+
+test("OAuth exchange, email confirmations, password recovery and expired returns", async t => {
+  const { GET } = await import("../app/auth/callback/route.ts");
+  const verified=[];
+  callbackAuth = {
+    exchangeCodeForSession: async code=>({error:code!=="valid"}),
+    verifyOtp: async ({type,token_hash})=>{verified.push(type);return {error:token_hash!=="valid"}},
+    getUser: async ()=>({data:{user:null}}),
+  };
+  t.after(()=>{callbackAuth=undefined});
+  const origin="https://remade-test.invalid";
+  async function check(query, expected) {
+    const response=await GET({nextUrl:new URL("/auth/callback?"+query,origin)});
+    assert.equal(response.headers.get("location"),origin+expected);
+  }
+  await check("code=valid&next=/collections","/collections");
+  await check("code=expired","/login?error=expired");
+  await check("error=denied","/login?error=oauth");
+  await check("type=invalid&token_hash=valid","/login?error=invalid");
+  for (const type of ["signup","email","email_change","magiclink","invite","recovery"]) {
+    await check("type="+type+"&token_hash=valid&next=/settings", type==="recovery"?"/reset-password":"/settings");
+  }
+  assert.equal(verified.length,6);
+  await check("type=email&token_hash=expired","/login?error=expired");
 });

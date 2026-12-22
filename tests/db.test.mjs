@@ -384,3 +384,110 @@ test("grants: anon cannot write anything; RLS is on for every public table", asy
     assert.equal(ok, false, fn);
   }
 });
+
+test("soft-deleting an accepted answer reopens the question and preserves replies", async () => {
+  const id = await save(alice, hardware({ kind: "discussion", status: "Question" }));
+  const answer = (await as(bob, ({ one }) => one("insert into public.comments (project_id, body) values ($1,'Answer') returning id", [id]))).id;
+  await as(alice, async ({ q }) => {
+    await q("insert into public.comments (project_id, parent_id, body) values ($1,$2,'Thanks')", [id, answer]);
+    await q("update public.projects set accepted_comment_id = $2 where id = $1", [id, answer]);
+  });
+  await as(bob, ({ q }) => q("update public.comments set deleted_at = now() where id = $1", [answer]));
+  await as(null, async ({ one }) => {
+    assert.equal((await one("select accepted_comment_id from public.projects where id = $1", [id])).accepted_comment_id, null);
+    assert.equal((await one("select body from public.comments where parent_id = $1", [answer])).body, "Thanks");
+  });
+  await denied(as(alice, ({ q }) => q("update public.projects set accepted_comment_id = $2 where id = $1", [id, answer])));
+});
+
+test("saved post deletion clears saved state, vote, thread, and dangling notifications", async () => {
+  const id = await save(alice, hardware());
+  await as(bob, async ({ q }) => {
+    for (const table of ["bookmarks", "project_votes"]) await q("insert into public." + table + " (project_id) values ($1)", [id]);
+    await q("insert into public.comments (project_id, body) values ($1,'Helpful')", [id]);
+  });
+  const notices = () => as(alice, ({ q }) => q("select id from public.notifications where public.thread_key(link)=$1", ["/build/" + id]));
+  assert.equal((await notices()).length, 2);
+  await as(alice, ({ q }) => q("delete from public.projects where id = $1", [id]));
+  for (const table of ["bookmarks", "project_votes", "comments"]) assert.deepEqual(await admin("select * from public." + table + " where project_id = $1", [id]), []);
+  assert.deepEqual(await notices(), []);
+});
+
+test("another member's private step progress only survives unchanged steps", async () => {
+  const id = await save(alice, hardware({ steps: "Clean\nPaint" }));
+  await as(bob, ({ q }) => q("insert into public.step_progress (project_id, step) values ($1,0), ($1,1)", [id]));
+  const read = (u) => as(u, ({ q }) => q("select step from public.step_progress where project_id = $1 order by step", [id]));
+  assert.deepEqual(await read(alice), []);
+  await save(alice, hardware({ id, steps: "Clean\nSolder" }));
+  assert.deepEqual(await read(bob), [{ step: 0 }]);
+  await denied(as(bob, ({ q }) => q("insert into public.step_progress (project_id, step) values ($1,2)", [id])));
+});
+
+test("poll vote changes, withdrawals and option edits cannot resurrect stale votes", async () => {
+  const poll = hardware({ kind: "discussion", status: "Poll", tasks: "Red\nBlue" });
+  const id = await save(alice, poll);
+  const vote = () => as(bob, ({ q }) => q("insert into public.poll_votes (project_id, option) values ($1,'Blue')", [id]));
+  await vote();
+  await denied(vote());
+  await as(bob, ({ q }) => q("update public.poll_votes set option = 'Red' where project_id = $1", [id]));
+  await as(alice, ({ q }) => q("delete from public.poll_votes where project_id = $1", [id]));
+  const results = () => as(null, ({ q }) => q("select option from public.poll_votes where project_id=$1", [id]));
+  assert.deepEqual(await results(), [{ option: "Red" }]);
+  await as(bob, ({ q }) => q("delete from public.poll_votes where project_id = $1", [id]));
+  await vote();
+  await save(alice, { ...poll, id, tasks: "Red\nGreen" });
+  await save(alice, { ...poll, id });
+  assert.deepEqual(await results(), []);
+});
+
+test("changed software invalidates obsolete analysis and only removed task interests", async () => {
+  const sw = { community: "software", title: "Old CLI", summary: "Parser", tasks: "Docs\nCI" };
+  const id = await save(alice, sw);
+  await as(bob, ({ q }) => q("insert into public.task_interests (project_id, task) values ($1,'Docs'), ($1,'CI')", [id]));
+  await as(alice, ({ q }) => q("insert into public.project_analysis (project_id, analysis) values ($1,'{\"function\":\"parser\"}')", [id]));
+  await as(bob, ({ q }) => q("insert into public.project_votes (project_id) values ($1)", [id]));
+  const analysis = () => admin("select project_id from public.project_analysis where project_id=$1", [id]);
+  assert.equal((await analysis()).length, 1);
+  await save(alice, { ...sw, id, tasks: "Docs\nReview" });
+  assert.deepEqual(await analysis(), []);
+  assert.deepEqual(await admin("select task from public.task_interests where project_id=$1", [id]), [{ task: "Docs" }]);
+});
+
+test("inventory cannot be reduced below committed uses", async () => {
+  const id = await save(alice, hardware());
+  await as(alice, async ({ one, q }) => {
+    const { id: item } = await one("insert into public.inventory_items (name, quantity) values ('New fans', 3) returning id");
+    await q("insert into public.inventory_uses (item_id, project_id, quantity) values ($1,$2,2)", [item, id]);
+    await q("update public.inventory_items set quantity=2 where id=$1", [item]);
+  });
+  await denied(as(alice, ({ q }) => q("update public.inventory_items set quantity=1 where name='New fans'")));
+});
+
+test("renaming a member preserves links, DM thread mutes and message privacy", async () => {
+  const peer = await signUp("peer@example.com", { username: "PeerOne" });
+  const id = (await as(peer, ({ one }) => one("select public.start_direct_conversation($1) id", [alice]))).id;
+  const send = () => as(peer, ({ q }) => q("insert into public.messages (conversation_id, body) values ($1, 'Hi')", [id]));
+  await send();
+  await as(alice, ({ q }) => q("insert into public.muted_threads (user_id,thread_key) values (auth.uid(),'/messages/PeerOne')"));
+  await as(peer, ({ q }) => q("update public.profiles set username='PeerTwo' where id=$1", [peer]));
+  await send();
+  assert.deepEqual(await as(alice, ({ q }) => q("select thread_key from public.muted_threads where thread_key like '/messages/Peer%'")), [{ thread_key: "/messages/PeerTwo" }]);
+  assert.deepEqual(await as(alice, ({ q }) => q("select link from public.notifications where actor_id=$1", [peer])), [{ link: "/messages/PeerTwo" }]);
+  assert.deepEqual(await as(carol, ({ q }) => q("select * from public.messages where conversation_id=$1", [id])), []);
+});
+
+test("adoption requires a meaningful message", async () => {
+  const id = await save(alice, { community: "software", title: "CLI", summary: "Parser", status: "Open for Adoption" });
+  const request = (who, body) => as(who, ({ one }) => one("insert into public.adoption_requests (project_id,body) values ($1,$2) returning id", [id, body]));
+  await denied(request(bob, " ".repeat(20)));
+});
+
+test("adoption resolves competing applications", async () => {
+  const id = await save(alice, { community: "software", title: "CLI", summary: "Parser", status: "Open for Adoption" });
+  const request = (who, body) => as(who, ({ one }) => one("insert into public.adoption_requests (project_id,body) values ($1,$2) returning id", [id, body]));
+  const { id: accepted } = await request(bob, "I can fix the parser for you");
+  const { id: declined } = await request(carol, "I have maintained this parser");
+  await as(alice, ({ q }) => q("select public.decide_adoption($1,true)", [accepted]));
+  assert.equal((await as(carol, ({ one }) => one("select status from public.adoption_requests where id=$1", [declined]))).status, "declined");
+  await denied(as(alice, ({ q }) => q("select public.decide_adoption($1,true)", [declined])));
+});

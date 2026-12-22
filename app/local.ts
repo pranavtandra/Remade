@@ -1,6 +1,6 @@
 import { runtimeBackend } from "../lib/supabase/runtime";
 import { upgrade } from "./communities";
-import { migrate } from "./model";
+import { migrate, USERNAME_PATTERN } from "./model";
 import { DatabaseSync } from "node:sqlite";
 import { scryptSync, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
@@ -40,6 +40,8 @@ export function local(
   function fail(error: string): never {
     throw Error(error);
   }
+  if (typeof p.expectedViewer === "string" && me !== p.expectedViewer)
+    return fail("Account changed. Reload before continuing.");
   if (a === "login" || a === "signup") {
     let { email, password, name } = p;
     if (
@@ -54,10 +56,10 @@ export function local(
       if (
         !z
           .string()
-          .regex(/^[a-zA-Z0-9_.-]{2,25}$/)
+          .regex(USERNAME_PATTERN)
           .safeParse(name).success ||
-        d.users.includes(name) ||
-        db.prepare("select name from accounts where email=?").get(email)
+        d.users.some(user => user.toLowerCase() === name.toLowerCase()) ||
+        db.prepare("select name from accounts where email=? collate nocase").get(email)
       )
         return fail("Choose another username or email.");
       db.prepare("insert into accounts values(?,?,?)").run(name, email, hash);

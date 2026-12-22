@@ -153,11 +153,16 @@ export function SignUp({ providers }: { providers: string[] }) {
   useEffect(() => {
     A(null);
     if (!form.username || usernameProblem(form.username)) return;
+    const controller = new AbortController();
     const t = setTimeout(async () => {
-      const { data, error } = await sb().rpc("username_available", { name: form.username });
-      A(error ? null : !!data);
+      const { data, error } = await sb().rpc("username_available", { name: form.username })
+        .abortSignal(controller.signal);
+      if (!controller.signal.aborted) A(error ? null : !!data);
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [form.username]);
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -292,21 +297,24 @@ export type ProfileInput = {
   onboarded: boolean;
 };
 
-/** Resize to a 400px JPEG and upload into the member's own avatars folder. */
-async function uploadAvatar(viewer: Viewer, file: File) {
+/** Resize to a 400px JPEG locally. Upload only when the user saves. */
+async function prepareAvatar(file: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Use a JPEG, PNG or WebP image.");
   if (file.size > 12_000_000) throw new Error("Choose an image under 12 MB.");
   const img = await createImageBitmap(file), size = 400, canvas = document.createElement("canvas");
   const scale = Math.max(size / img.width, size / img.height);
   canvas.width = canvas.height = size;
   canvas.getContext("2d")!.drawImage(img, (size - img.width * scale) / 2, (size - img.height * scale) / 2, img.width * scale, img.height * scale);
-  const blob = await new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Unreadable image"))), "image/jpeg", 0.85));
+  img.close();
+  return new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Unreadable image"))), "image/jpeg", 0.85));
+}
+
+async function uploadAvatar(viewer: Viewer, blob: Blob) {
   const path = viewer.id + "/" + crypto.randomUUID() + ".jpg";
   const { error } = await sb().storage.from("avatars").upload(path, blob, { contentType: "image/jpeg" });
   if (error) throw new Error("Upload failed. Try again.");
-  // Remove the previous picture from the member's own folder.
-  const prefix = "/storage/v1/object/public/avatars/";
-  if (viewer.avatar.includes(prefix + viewer.id + "/")) await sb().storage.from("avatars").remove([decodeURIComponent(viewer.avatar.split(prefix)[1])]);
+  // The server removes the previous picture once the profile saves (lib/server/mutations.ts), so an
+  // abandoned or rejected change keeps the current one working.
   return sb().storage.from("avatars").getPublicUrl(path).data.publicUrl;
 }
 
@@ -320,20 +328,34 @@ export function ProfileForm({ viewer, providers, onboarding, save }: { viewer: V
     avatar: viewer.avatar, onboarded: true,
   });
   const [busy, B] = useState(false), [uploading, U] = useState(false), [error, E] = useState(""), [saved, S] = useState("");
+  const [picture, setPicture] = useState<{ blob: Blob; url: string }>();
+  useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.url); }, [picture]);
   const [custom, C] = useState(viewer.interests.filter((i) => !INTERESTS.includes(i)).join(", "));
   const toggle = (k: "interests" | "communities", v: string) => set({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] });
   async function submit(e: FormEvent, skip = false) {
     e.preventDefault();
     E("");
     S("");
+    if (busy || uploading) return;
     const problem = usernameProblem(p.username);
     if (problem) return E(problem);
     B(true);
     const extra = custom.split(",").map((x) => x.trim()).filter(Boolean);
     const body = skip ? { ...p, bio: viewer.bio, interests: viewer.interests, onboarded: true } : { ...p, interests: [...new Set([...p.interests.filter((i) => INTERESTS.includes(i)), ...extra])].slice(0, 20) };
-    const ok = await save(body);
-    B(false);
-    if (!ok) return;
+    try {
+      if (picture) {
+        const avatar = await uploadAvatar(viewer, picture.blob);
+        body.avatar = avatar;
+        set((old) => ({ ...old, avatar }));
+        setPicture(undefined);
+      }
+      if (!await save(body)) return;
+    } catch {
+      E("Profile update failed. Check your connection and try again.");
+      return;
+    } finally {
+      B(false);
+    }
     if (onboarding) location.href = next;
     else S("Profile saved.");
   }
@@ -354,13 +376,17 @@ export function ProfileForm({ viewer, providers, onboarding, save }: { viewer: V
         {p.avatar ? <img className="avatar large" src={p.avatar} alt="Your profile picture" /> : <span className="avatar large" aria-hidden="true">{p.username[0]?.toUpperCase()}</span>}
         <label className="btn">
           {uploading ? "Uploading…" : p.avatar ? "Replace picture" : "Upload picture"}
-          <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={async (e) => {
+          <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading || busy} onChange={async (e) => {
             const f = e.target.files?.[0];
             if (!f) return;
+            e.currentTarget.value = "";
+            S("");
             U(true);
             E("");
             try {
-              const avatar = await uploadAvatar({ ...viewer, avatar: p.avatar }, f);
+              const blob = await prepareAvatar(f);
+              const avatar = URL.createObjectURL(blob);
+              setPicture({ blob, url: avatar });
               set((old) => ({ ...old, avatar }));
             } catch (err) {
               E(err instanceof Error ? err.message : "Upload failed.");
@@ -369,7 +395,7 @@ export function ProfileForm({ viewer, providers, onboarding, save }: { viewer: V
             }
           }} />
         </label>
-        {p.avatar && <button type="button" onClick={() => set({ ...p, avatar: "" })}>Remove</button>}
+        {p.avatar && <button type="button" disabled={uploading || busy} onClick={() => { S(""); setPicture(undefined); set({ ...p, avatar: "" }); }}>Remove</button>}
       </div>
       <label>
         Bio · optional

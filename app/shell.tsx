@@ -17,7 +17,7 @@ const NAV=[
 /** Secondary destinations that do not fit the primary navigation; reachable from the account menu. */
 const MORE=[['/explore','Explore projects',Compass],['/workshop','Workshop discussions',MessagesSquare],['/materials','Materials',Boxes],['/discover','What can I make?',Package],['/impact','Community impact',Leaf]] as const
 
-export type ShellProps={me:string,page:string,q:string,newPost:string,auth:(path:string)=>string,counts:{messages:number,notices:number},demo:boolean,signOut:()=>void,error?:ReactNode,full:boolean,children:ReactNode}
+export type ShellProps={me:string,account?:string,page:string,q:string,newPost:string,auth:(path:string)=>string,counts:{messages:number,notices:number},demo:boolean,signOut:()=>void,error?:ReactNode,full:boolean,children:ReactNode}
 
 /**
  * The application frame: a fixed left navigation, a persistent search header and a content region.
@@ -25,12 +25,36 @@ export type ShellProps={me:string,page:string,q:string,newPost:string,auth:(path
  * scrolling panes, other pages scroll inside the content region. Below 768px the navigation becomes a drawer
  * and the page scrolls normally.
  */
-export default function Shell({me,page,q,newPost,auth,counts,demo,signOut,error,full,children}:ShellProps){
+export default function Shell({me,account,page,q,newPost,auth,counts,demo,signOut,error,full,children}:ShellProps){
   const [drawer,D]=useState(false)
   // Drawer (mobile): focus moves into it, Escape closes it, and focus returns to the menu button.
-  useEffect(()=>{if(!drawer)return;document.querySelector<HTMLElement>('.drawer-close')?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape')D(false)};document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);document.querySelector<HTMLElement>('.drawer-open')?.focus()}},[drawer])
+  useEffect(() => {
+    if (!drawer) return;
+    const sidebar = document.getElementById("sidebar")!;
+    const wide = matchMedia("(min-width: 768px)");
+    const close = () => D(false);
+    sidebar.querySelector<HTMLElement>(".drawer-close")?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector(".dropdown")) return;
+      if (e.key === "Escape") close();
+      if (e.key !== "Tab") return;
+      const links = [...sidebar.querySelectorAll<HTMLElement>("a,button")];
+      const first = links[0], last = links[links.length - 1];
+      if (document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
+    wide.addEventListener("change", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      wide.removeEventListener("change", close);
+      document.removeEventListener("keydown", key);
+      document.querySelector<HTMLElement>(".drawer-open")?.focus();
+    };
+  }, [drawer]);
   return <div className="app" data-drawer={drawer||undefined}>
-    <a className="skip" href="#main">Skip to content</a>
+    <a className="skip" inert={drawer} href="#main">Skip to content</a>
     <aside className="sidebar" id="sidebar" aria-label="Main navigation">
       <div className="sidebar-head"><a className="wordmark" href="/">remade</a><button className="drawer-close" aria-label="Close navigation" onClick={()=>D(false)}><X/></button></div>
       <nav aria-label="Primary"><ul>{NAV.map(n=>{const Icon=n.icon,current=(n.match as readonly string[]).includes(page),badge='badge' in n?counts[n.badge]:0
@@ -39,15 +63,15 @@ export default function Shell({me,page,q,newPost,auth,counts,demo,signOut,error,
       <div className="account">{me?<AccountMenu me={me} demo={demo} signOut={signOut}/>:<SignedOut demo={demo}/>}</div>
     </aside>
     <div className="scrim" aria-hidden="true" onClick={()=>D(false)}/>
-    <div className="workspace">
+    <div className="workspace" inert={drawer}>
       <header className="topbar">
         <button className="drawer-open" aria-label="Open navigation" aria-controls="sidebar" aria-expanded={drawer} onClick={()=>D(true)}><MenuIcon/></button>
         <a className="wordmark compact" href="/">remade</a>
-        <SearchBox initial={q}/>
+        <SearchBox initial={q} me={account ?? me}/>
         <a className="newpost-icon" href={auth(newPost)} aria-label="New post"><Plus/></a>
       </header>
       {error}
-      <main id="main" className={full?'content full':'content'} tabIndex={-1}>{children}</main>
+      <main id="main" className={full?'content full':'content'} tabIndex={full ? -1 : 0}>{children}</main>
     </div>
     <Toaster/>
   </div>}

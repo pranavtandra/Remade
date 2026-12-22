@@ -62,7 +62,7 @@ export function lookup(d:Data,term:string){
   for(let group of ['Projects','Makers','Tags','Discussions','Materials','Repositories']){
     let values:Lookup[]=[]
     if(group==='Makers')values=d.users.filter(matches).map(u=>({title:u,href:'/profile/'+u,group}))
-    else if(group==='Tags'||group==='Materials')values=[...new Set(d.items.flatMap(x=>group==='Tags'?tagsFor(x):split(x.materials)))].filter(matches).map(t=>({title:t,href:'/search?tag='+encodeURIComponent(t),group}))
+    else if(group==='Tags'||group==='Materials')values=[...new Set(d.items.flatMap(x=>group==='Tags'?tagsFor(x):split(x.materials)))].filter(matches).map(t=>({title:t,href:(group==='Materials'?'/materials/':'/search?tag=')+encodeURIComponent(t),group}))
     else if(group==='Repositories')values=d.items.filter(x=>x.repo&&matches(x.repo)).map(x=>({title:x.repo,href:link(x),group}))
     else values=d.items.filter(x=>x.topic===(group==='Discussions')&&matches(x.title)).map(x=>({title:x.title,href:link(x),group}))
     out.push(...values.slice(0,q?3:2))}
@@ -81,9 +81,9 @@ export function boardData(d:Data,path:string):{items:Item[],events:Data['events'
 
   const ctx:FeedContext={metrics,has,stock:mine.filter(e=>e.kind==='inventory'||e.kind==='bio').map(e=>e.body).join(', ')}
   const sort:Sort=isSort(p.get('sort'))?p.get('sort') as Sort:'Hot',rank=SORTS[sort]
-  const term=(p.get('q')||'').toLowerCase().trim(),tag=p.get('tag'),view=p.get('show'),days=Number(p.get('days')||0)
+  const term=(p.get('q')||'').toLowerCase().trim(),tag=p.get('tag'),view=p.get('show'),days=sort==='Top'&&PERIODS.some(([,n])=>n===p.get('days'))?Number(p.get('days')):0
 
-  const base=d.items.filter(x=>(!scope||x.community===scope||x.cross==='Yes')&&(community||!has('mute',x.community)))
+  const base=d.items.filter(x=>(!scope||x.community===scope||x.cross==='Yes')&&(['hardware','software'].includes(community)||!has('mute',x.community)))
   const counts=new Map<string,number>()
   for(let x of base.filter(x=>!x.topic))for(let t of tagsFor(x))counts.set(t,1+(counts.get(t)||0))
   // The /topics directory lists every topic; feed sidebars only need a few.
@@ -95,7 +95,7 @@ export function boardData(d:Data,path:string):{items:Item[],events:Data['events'
   const matchesView=(x:Item)=>!view||(isView(view)?VIEWS[view](x,ctx):view===x.status)
   const matchesFields=(x:Item)=>FILTER_FIELDS.every(k=>{const v=p.get(k);return !v||String(x[k]).toLowerCase().includes(v.toLowerCase())})
   const matchesTerm=(x:Item)=>!term||SEARCH_FIELDS.map(k=>x[k]).join(' ').toLowerCase().includes(term)
-  const list=base.filter(x=>matchesTerm(x)&&(!tag||tagsFor(x).includes(tag))&&(!days||Date.now()-x.date<=days*86400000)&&matchesView(x)&&(sort!=='Needs help'||needScore(x,ctx)>0)&&matchesFields(x))
+  const list=base.filter(x=>matchesTerm(x)&&(!tag||tagsFor(x).some(t=>t.toLowerCase()===tag.toLowerCase()))&&(!days||Date.now()-x.date<=days*86400000)&&matchesView(x)&&(sort!=='Needs help'||needScore(x,ctx)>0)&&matchesFields(x))
     .sort((a,b)=>rank(b,ctx)-rank(a,ctx)||b.date-a.date)
   const shown=list.slice(0,Math.min(500,Math.max(12,Math.floor(Number(p.get('limit'))||12))))
 

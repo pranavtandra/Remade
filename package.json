@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "biome lint app lib proxy.ts --only=correctness/noUnreachable --only=suspicious/noDuplicateObjectKeys --only=correctness/noUnusedImports",
     "demo:reset": "node reset.mjs",
-    "test:db": "node --test tests/db.test.mjs"
+    "test:db": "node --test tests/db.test.mjs",
+    "test:qa": "node tests/run-qa.mjs"
   },
   "keywords": [],
   "author": "",

@@ -1,7 +1,7 @@
 import {boardData,lookup} from "../board-data"
 import { analyze } from "../analysis";
 import { repository } from "../github";
-import { parents, allowed, software, threadKey, conversationRef, isNoticeType, type NoticeType } from "../model";
+import { lines, isGithubRepo, parents, allowed, software, threadKey, conversationRef, isNoticeType, type NoticeType } from "../model";
 import { identify } from "../identify";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
@@ -38,14 +38,10 @@ export async function POST(req: Request) {
   } catch (e) {
     return unavailable("configuration", e);
   }
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return Response.json({ error: "Invalid request" }, { status: 400 });
   if (config.mode === "supabase") {
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return Response.json({ error: "Invalid request" }, { status: 400 });
-    }
-    if (!body || typeof body !== "object") return Response.json({ error: "Invalid request" }, { status: 400 });
     try {
       return await handleSupabase(body as Record<string, unknown>);
     } catch (e) {
@@ -54,7 +50,7 @@ export async function POST(req: Request) {
   }
   let c = await cookies(),
     token = c.get("session")?.value || "",
-    p = await req.json(),
+    p = body,
     { action: a } = p;
   function fail(error: string) {
     return Response.json({ error }, { status: 400 });
@@ -124,7 +120,7 @@ export async function POST(req: Request) {
           project.status !== "Open for Adoption" ||
           project.maintainer ||
           project.user === me ||
-          !z.string().min(20).max(4000).safeParse(p.body).success ||
+          !z.string().trim().min(20).max(4000).safeParse(p.body).success ||
           d.events.some(
             (x) =>
               x.kind === "application" &&
@@ -168,6 +164,8 @@ export async function POST(req: Request) {
           "adoption",
         );
         if (p.body === "Accept") {
+          for (const other of d.events)
+            if (other.kind === "application" && other.target === project.id && !other.ref) other.ref = "Decline";
           project.maintainer = application.user;
           project.status = "Work in Progress";
           record.body = application.user + " became maintainer on Remade.";
@@ -220,10 +218,16 @@ export async function POST(req: Request) {
             (!old && parent.license === "No remakes")))
       )
         return fail("Invalid edit or parent.");
+      const tasks = lines(b.tasks);
+      if (b.topic && b.status === "Poll" && tasks.length < 2)
+        return fail("Add two distinct poll options.");
+      if (tasks.some(t => t.length > 300)) return fail("Keep tasks and poll options to 300 characters or fewer.");
+      if (new Set(tasks).size !== tasks.length)
+        return fail("Remove duplicate tasks or poll options.");
       if (
-        (b.repo &&
-          !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(b.repo)) ||
-        (b.demoUrl && !/^https:\/\//.test(b.demoUrl)) ||
+        b.title.length > 200 ||
+        (b.repo && !isGithubRepo(b.repo)) ||
+        (b.demoUrl && (!/^https:\/\/\S+$/.test(b.demoUrl) || !URL.canParse(b.demoUrl))) ||
         !/^\d{0,6}$/.test(b.devices) ||
         !b.title.trim() ||
         !b.summary.trim() ||
@@ -250,8 +254,23 @@ export async function POST(req: Request) {
         (!b.license || /unknown|noassertion|proprietary/i.test(b.license))
       )
         b.permission = "Ask first";
+      if (old && old.user !== me) {
+        b.license = old.license;
+        b.permission = old.permission;
+      }
       if (b.credit && !d.items.some((x) => x.id === b.credit && x.topic))
         return fail("Invalid discussion credit.");
+      if (old) {
+        const before = lines(old.steps), after = lines(b.steps);
+        const changed = new Set(before.flatMap((step, i) => step !== after[i] ? [b.id + i] : []));
+        d.events = d.events.filter(event => {
+          if (event.kind === "done") return !changed.has(event.target);
+          if (event.target !== b.id) return true;
+          if (event.kind === "interest") return tasks.includes(event.body);
+          if (event.kind === "poll") return b.status === "Poll" && tasks.includes(event.body);
+          return true;
+        });
+      }
       if (old)
         d.events.unshift({
           id,
@@ -282,7 +301,7 @@ export async function POST(req: Request) {
         notice(parent.user, "remade " + parent.title, "/build/" + id, "remade");
     } else if (a === "read") {
       d.events = d.events.filter((e) => e.kind !== "notice" || e.target !== me);
-    } else {
+    } else if (a === "event") {
       let parsed = z
         .object({
           kind: z.enum([
@@ -316,6 +335,19 @@ export async function POST(req: Request) {
         url = b
           ? (b.topic ? "/workshop/" : "/build/") + target
           : "/profile/" + me;
+      if (["save","comment","vote"].includes(kind) && !b &&
+          !(kind === "vote" && d.events.some(x => x.kind === "comment" && x.id === target)))
+        return fail("Post or comment unavailable.");
+      if (kind === "comment" && e.ref && !d.events.some(x =>
+        x.kind === "comment" && x.id === e.ref && x.target === target))
+        return fail("Reply unavailable.");
+      if (["follow","quiet","block","message"].includes(kind) && (me === target || !d.users.includes(target)))
+        return fail("Choose another maker.");
+      if (kind === "message" && e.ref && !d.items.some(x => !x.topic && x.id === e.ref))
+        return fail("Project unavailable.");
+      if (kind === "inventory" && !body.trim() &&
+          !d.events.some(x => x.user === me && x.kind === kind && x.target === target))
+        return fail("Enter a material.");
       if (
         kind === "inventory" &&
         (!Number.isInteger(+e.ref) || +e.ref <= 0 || +e.ref > 100000)
@@ -332,7 +364,7 @@ export async function POST(req: Request) {
         return fail("Only the author can select an answer.");
       if (
         kind === "interest" &&
-        (!b || !software(b) || !b.tasks.split("\n").includes(body))
+        (!b || !software(b) || !lines(b.tasks).includes(body))
       )
         return fail("Unknown task.");
       if (
@@ -340,7 +372,7 @@ export async function POST(req: Request) {
         (!b ||
           !b.topic ||
           b.status !== "Poll" ||
-          !b.tasks.split("\n").includes(body))
+          !lines(b.tasks).includes(body))
       )
         return fail("Unknown option.");
       if (kind === "use") {
@@ -388,13 +420,14 @@ export async function POST(req: Request) {
           x.target === target &&
           (kind !== "interest" || x.body === body),
       );
-      if (old && !["message", "comment", "report", "use"].includes(kind))
+      const unchanged = ["vote", "save", "follow"].includes(kind) && p.selected === !!old;
+      if (!unchanged && old && !["message", "comment", "report", "use"].includes(kind))
         d.events = d.events.filter((x) => x !== old);
-      if (
+      if (!unchanged && (
         !old ||
         (["accepted", "poll"].includes(kind) && old.body !== body) ||
         ["message", "comment", "bio", "report", "use"].includes(kind)
-      ) {
+      )) {
         d.events.unshift(e);
         if (kind === "interest" && b)
           notice(b.user, "is interested in " + body, url, "interest");
@@ -416,7 +449,7 @@ if(parent&&parent.user!==b.user)notice(parent.user,"replied to you",url+"?commen
             kind === "vote" ? "upvoted" : "commented",
           );
       }
-    }
+    } else return fail("Unknown action.");
     if (!(await save(d)))
       return fail(
         "Could not save. Retry after reloading or reduce photo size.",

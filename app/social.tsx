@@ -7,7 +7,7 @@ import {trustedAvatar} from '../lib/supabase/env'
 import {formatCount,type Lookup} from './board-data'
 /** True when the viewer muted or blocked this user, so their content is collapsed. */
 export const isHidden=(a:Pick<Actions,'has'>,user:string)=>a.has('block',user)||a.has('quiet',user)
-export type Actions={act:(kind:string,target:string,body?:string,ref?:string)=>Promise<Data|undefined>|undefined;has:(kind:string,target:string)=>boolean;me:string;auth:(path:string)=>string;
+export type Actions={act:(kind:string,target:string,body?:string,ref?:string)=>Promise<Data|undefined>|undefined;has:(kind:string,target:string)=>boolean;me:string;account?:string;auth:(path:string)=>string;
 /** Supabase mode only: send another /api action (comment edits and deletes). */
 request?:(payload:object)=>Promise<Data|undefined>}
 
@@ -47,7 +47,13 @@ export function Menu({label,button,className,children,placement='below',align='e
   useEffect(()=>{if(open&&pos.visibility!=='hidden')items()[0]?.focus()},[open,pos])
   useEffect(()=>{if(!open)return
     const outside=(e:Event)=>{const t=e.target as Node;if(!pop.current?.contains(t)&&!btn.current?.contains(t))close(false)}
-    const scroll=(e:Event)=>{if(!pop.current?.contains(e.target as Node))close(false)}
+    const anchor=btn.current!.getBoundingClientRect()
+    const scroll=(e:Event)=>{
+      if(e.target instanceof Node && pop.current?.contains(e.target))return
+      // A queued scroll event from revealing the trigger can arrive after opening.
+      const current=btn.current?.getBoundingClientRect()
+      if(e.type==='resize'||current?.top!==anchor.top||current?.left!==anchor.left)close(false)
+    }
     const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();close()}}
     document.addEventListener('pointerdown',outside);document.addEventListener('scroll',scroll,true);window.addEventListener('resize',scroll);document.addEventListener('keydown',escape)
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',scroll);document.removeEventListener('keydown',escape)}},[open])
@@ -59,14 +65,18 @@ export function Menu({label,button,className,children,placement='below',align='e
 
 /** Mute, block and report controls for another member. `target` is what a report points at (a post id, or the member). */
 export function Moderation({a,user,target,href,muteLabel,onMute,muted}:{a:Actions,user:string,target:string,href?:string,muteLabel?:string,onMute?:()=>void,muted?:boolean}){
-  const [msg,M]=useState(''),id=useId(),isMuted=muted??a.has('quiet',user)
+  const [msg,M]=useState(''),[sending,S]=useState(false),id=useId(),isMuted=muted??a.has('quiet',user)
   return <><button className="btn" onClick={onMute??(()=>a.act('quiet',user))}>{isMuted?'Unmute':'Mute'} {muteLabel??'@'+user}</button>
   <button className="btn" onClick={()=>a.act('block',user)}>{a.has('block',user)?'Unblock':'Block'} @{user}</button>
-  <form className="report" onSubmit={async e=>{e.preventDefault();if(await a.act('report',target,String(new FormData(e.currentTarget).get('reason')),href))M('Report recorded')}}><label className="sr-only" htmlFor={id}>Report reason</label><select id={id} name="reason" required defaultValue=""><option value="" disabled>Report reason…</option>{reportReasons.map(v=><option key={v}>{v}</option>)}</select><button className="btn">Report</button></form>
+  <form className="report" onSubmit={async e=>{e.preventDefault();if(sending||msg)return;S(true);try{if(await a.act('report',target,String(new FormData(e.currentTarget).get('reason')),href))M('Report recorded')}finally{S(false)}}}><label className="sr-only" htmlFor={id}>Report reason</label><select id={id} name="reason" disabled={sending||!!msg} required defaultValue=""><option value="" disabled>Report reason…</option>{reportReasons.map(v=><option key={v}>{v}</option>)}</select><button className="btn" disabled={sending||!!msg}>Report</button></form>
   <span role="status" className="note">{msg}</span></>}
 export function Dialog({close,title,children}:{close:()=>void,title:string,children:ReactNode}){
 const ref=useRef<HTMLDialogElement>(null)
-useEffect(()=>{let d=ref.current!;d.showModal();return()=>d.close()},[])
+useLayoutEffect(()=>{
+  const d=ref.current!, trigger=document.activeElement
+  d.showModal()
+  return ()=>{d.close();if(trigger instanceof HTMLElement)trigger.focus({preventScroll:true})}
+},[])
 return <dialog ref={ref} aria-label={title} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><section><button className="dismiss" aria-label="Close" onClick={close}><X/></button><h2>{title}</h2>{children}</section></dialog>}
 
 /** Upvote, Save or Follow toggle. `label` adds the visible word next to the save icon (feed rows). */
@@ -82,29 +92,38 @@ export async function share(title:string,href:string){const full=location.origin
  * apply to it and to the viewer: lineage, matches, combine, adoption, edit and delete.
  */
 export function More({a,id,user,href,edit,x}:{a:Actions,id:string,user:string,href:string,edit?:string,x?:Item|IndexItem}){
-  const [report,R]=useState(false),project=x&&!x.topic,maintainer=x&&'maintainer' in x&&x.maintainer===a.me
+  const [report,R]=useState(false),privateDraft=x&&'draft' in x&&x.draft,project=x&&!x.topic&&!privateDraft,maintainer=x&&'maintainer' in x&&x.maintainer===a.me
   const item=(key:string,icon:ReactNode,text:string,onClick:()=>void)=><button key={key} role="menuitem" type="button" onClick={onClick}>{icon}{text}</button>
   const go=(key:string,icon:ReactNode,text:string,to:string)=><a key={key} role="menuitem" href={to}>{icon}{text}</a>
   return <><Menu label="More actions" className="more" button={<Ellipsis aria-hidden="true"/>}>{close=><>
-    {x&&item('share',<Share2/>,'Share',()=>{close();void share(x.title,href)})}
-    {item('copy',<Link2/>,'Copy link',async()=>{close();toast(await copy(location.origin+href)?'Link copied':location.origin+href)})}
+    {x&&!privateDraft&&item('share',<Share2/>,'Share',()=>{close();void share(x.title,href)})}
+    {!privateDraft&&item('copy',<Link2/>,'Copy link',async()=>{close();toast(await copy(location.origin+href)?'Link copied':location.origin+href)})}
     {project&&go('lineage',<Waypoints/>,'View lineage',link(x)+'/lineage')}
     {project&&go('matches',<GitFork/>,'Find matching projects',link(x)+'#matches')}
     {project&&allowed(x)&&go('combine',<Combine/>,'Combine with another project','/combine?parents='+x.id)}
     {project&&x.community==='software'&&x.status==='Open for Adoption'&&user!==a.me&&go('adopt',<HandHelping/>,'Request adoption',a.auth(link(x)+'#adoption'))}
-    {edit&&(a.me===user||maintainer)&&go('edit',<Pencil/>,'Edit',edit)}
+    {edit&&a.me&&(a.me===user||maintainer)&&go('edit',<Pencil/>,'Edit',edit)}
     {x&&a.request&&a.me===user&&item('delete',<Trash2/>,'Delete',async()=>{close();if(confirm('Delete “'+x.title+'”? This cannot be undone.')&&await a.request?.({action:'delete',target:x.id}))location.href='/profile/'+a.me})}
     {user!==a.me&&item('report',<Flag/>,'Report or mute…',()=>{close();R(true)})}
   </>}</Menu>
   {report&&<Dialog title="Report or mute" close={()=>R(false)}><div className="options"><Moderation a={a} user={user} target={id} href={href}/></div></Dialog>}</>}
 
 /* ---------- Global search ---------- */
-export function SearchBox({initial}:{initial:string}){
+export function SearchBox({initial,me}:{initial:string,me:string}){
+const storageKey='recentSearches:'+me
 let [q,Q]=useState(initial),[open,O]=useState(false),[rows,R]=useState<Lookup[]>([]),[index,I]=useState(-1),ref=useRef<HTMLInputElement>(null),uid=useId(),listId=uid+'list',optionId=(i:number)=>uid+'o'+i
 const groups=[...new Set(rows.map(r=>r.group))].map(g=>({g,rows:rows.map((r,i)=>({r,i})).filter(({r})=>r.group===g)})),active=open&&rows[index]?optionId(index):undefined
 // "/" or Ctrl/Cmd+K focuses search from anywhere outside a text field.
 useEffect(()=>{function key(e:KeyboardEvent){const typing=!!(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]');if((e.key==='k'||e.key==='K')&&(e.metaKey||e.ctrlKey)){e.preventDefault();ref.current?.focus();ref.current?.select()}else if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!typing){e.preventDefault();ref.current?.focus()}}document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[])
-function recent():string[]{try{return JSON.parse(localStorage.recentSearches||'[]')}catch{return []}}
-useEffect(()=>{if(!open)return;let abort=new AbortController(),t=setTimeout(async()=>{try{let found=await api<Lookup[]>({suggest:q},{signal:abort.signal});if(Array.isArray(found)){I(-1);R([...(q?[]:recent().map(title=>({title,href:'/search?q='+encodeURIComponent(title),group:'Recent'}))),...found])}}catch{}},160);return()=>{clearTimeout(t);abort.abort()}},[q,open])
-function remember(){if(q.trim())localStorage.recentSearches=JSON.stringify([...new Set([q,...recent()])].slice(0,4))}
-return <form className="finder" action="/search" role="search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}} onSubmit={e=>{remember();if(open&&rows[index]){e.preventDefault();location.href=rows[index].href}}}><Search aria-hidden="true"/><input ref={ref} name="q" role="combobox" aria-autocomplete="list" aria-controls={listId} aria-expanded={open&&rows.length>0} aria-activedescendant={active} aria-label="Search Remade" aria-keyshortcuts="Control+K Meta+K /" autoComplete="off" placeholder="Search remade (projects, code, hardware, people)..." value={q} onFocus={()=>O(true)} onChange={e=>{Q(e.target.value);I(-1);O(true)}} onKeyDown={e=>{if(e.key==='Escape'){O(false)}if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows.length){e.preventDefault();let i=Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowDown'?1:-1)));I(i);document.getElementById(optionId(i))?.scrollIntoView({block:'nearest'})}}}/>{q&&<button type="button" className="clear" aria-label="Clear search" onClick={()=>{Q('');I(-1);ref.current?.focus()}}><X/></button>}{open&&rows.length>0&&<div className="suggestions" id={listId} role="listbox" aria-label="Search suggestions">{groups.map(({g,rows:list})=><div key={g} role="group" aria-labelledby={uid+g}><b id={uid+g}>{g}</b>{list.map(({r,i})=><a key={i} id={optionId(i)} role="option" aria-selected={index===i} className={index===i?'active':''} onClick={remember} href={r.href}>{r.title}</a>)}</div>)}</div>}</form>}
+function recent():string[]{
+  try {
+    const entries=JSON.parse(localStorage.getItem(storageKey)||'[]')
+    return Array.isArray(entries)?entries.filter(v=>typeof v==='string').slice(0,4):[]
+  } catch {return []}
+}
+useEffect(()=>{if(!open)return;let abort=new AbortController(),t=setTimeout(async()=>{try{let found=await api<Lookup[]>({suggest:q},{signal:abort.signal});if(!abort.signal.aborted&&Array.isArray(found)){I(-1);R([...(q?[]:recent().map(title=>({title,href:'/search?q='+encodeURIComponent(title),group:'Recent'}))),...found])}}catch{}},160);return()=>{clearTimeout(t);abort.abort()}},[q,open,storageKey])
+function remember(){
+  try {if(q.trim())localStorage.setItem(storageKey,JSON.stringify([...new Set([q,...recent()])].slice(0,4)))}
+  catch { /* Searching still works without browser storage. */ }
+}
+return <form className="finder" action="/search" role="search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}} onSubmit={e=>{remember();if(open&&rows[index]){e.preventDefault();location.href=rows[index].href}}}><Search aria-hidden="true"/><input ref={ref} name="q" role="combobox" aria-autocomplete="list" aria-controls={open&&rows.length?listId:undefined} aria-expanded={open&&rows.length>0} aria-activedescendant={active} aria-label="Search Remade" aria-keyshortcuts="Control+K Meta+K /" autoComplete="off" placeholder="Search remade (projects, code, hardware, people)..." value={q} onFocus={()=>O(true)} onChange={e=>{Q(e.target.value);R([]);I(-1);O(true)}} onKeyDown={e=>{if(e.key==='Escape'){O(false);I(-1)}if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows.length){e.preventDefault();O(true);let i=Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowDown'?1:-1)));I(i);document.getElementById(optionId(i))?.scrollIntoView({block:'nearest'})}}}/>{q&&<button type="button" className="clear" aria-label="Clear search" onClick={()=>{Q('');R([]);I(-1);O(true);ref.current?.focus()}}><X/></button>}{open&&rows.length>0&&<div className="suggestions" id={listId} role="listbox" aria-label="Search suggestions">{groups.map(({g,rows:list})=><div key={g} role="group" aria-labelledby={uid+g}><b id={uid+g}>{g}</b>{list.map(({r,i})=><a key={i} id={optionId(i)} role="option" aria-selected={index===i} className={index===i?'active':''} onClick={remember} href={r.href}>{r.title}</a>)}</div>)}</div>}</form>}

@@ -580,6 +580,18 @@ export function migrate(d: Data) {
 
 /** Usernames: 2–25 letters, numbers, dots, dashes or underscores (mirrors the database check). */
 export const USERNAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]{1,24}$/;
+
+/**
+ * The owner and repository of a https://github.com/owner/repository link, or null for any other link.
+ * Owner or repository names made only of dots (such as "." or "..") are refused.
+ */
+export function githubRepo(url: string): [owner: string, repo: string] | null {
+  const parts = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/?$/.exec(url);
+  if (!parts || /^\.+$/.test(parts[1]) || /^\.+$/.test(parts[2])) return null;
+  return [parts[1], parts[2]];
+}
+export const isGithubRepo = (url: string) => githubRepo(url) !== null;
+
 /** decodeURIComponent that returns "" for malformed input instead of throwing. */
 export function safeDecode(value: string) {
   try {

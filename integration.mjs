@@ -17,6 +17,8 @@ let signup = async (c, name) =>
 let one = "a" + Date.now(),
   two = "b" + Date.now(),
   client = a.request;
+assert.equal(new URL(baseURL).hostname,"127.0.0.1");
+assert.equal((await post(guest)).demo,true);
 assert.equal((await signup(client, one)).me, one);
 assert.equal((await signup(b, two)).me, two);
 let event = (kind, target, body = "test", ref = "") => ({

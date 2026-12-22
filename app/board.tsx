@@ -1,4 +1,4 @@
-import {useState,useEffect,useRef,type ReactNode} from 'react'
+import {useState,useEffect,useRef,useId,type ReactNode} from 'react'
 import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
 import {Thumbnail} from './art'
 import {Author,Avatar,More,Reaction,Dialog,isHidden,type Actions} from './social'
@@ -22,17 +22,17 @@ return <><button className="remake" onClick={()=>O(true)} aria-label={action?'Re
  * above that link and never navigates by accident.
  */
 export function Post({x,a,items,votes,replies,extra}:{x:Item,a:Actions,items:IndexItem[],votes:number,replies:number,extra?:ReactNode}){
-const [reveal,R]=useState(false),path=link(x)
+const [reveal,R]=useState(false),path=link(x)+(x.draft?'/edit':'')
 if(!reveal&&isHidden(a,x.user))return <div className="hidden-post">Post hidden · You muted or blocked this creator. <button onClick={()=>R(true)}>Show post</button></div>
 return <article className="post">
-<div className="vote-col"><Reaction a={a} id={x.id} count={votes}/></div>
+<div className="vote-col">{!x.draft&&<Reaction a={a} id={x.id} count={votes}/>}</div>
 <a className="thumb" href={path} tabIndex={-1} aria-hidden="true"><Thumbnail x={x}/></a>
 <div className="post-main">
-<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a className="post-author" href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a className="post-community" href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><More a={a} user={x.user} id={x.id} href={path} edit={path+'/edit'} x={x}/></div>
+<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a className="post-author" href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a className="post-community" href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><More a={a} user={x.user} id={x.id} href={path} edit={x.draft?path:path+'/edit'} x={x}/></div>
 <h2 className="post-title"><a href={path}>{x.title}</a></h2>
 {x.summary&&<p className="excerpt">{x.summary}</p>}
 {extra&&<div className="post-extra">{extra}</div>}
-<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{formatCount(replies)}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>
+{!x.draft&&<div className="post-actions"><a href={path+'?comments=1#discussion'} aria-label={replies+' comment'+(replies===1?'':'s')}><MessageSquare aria-hidden="true"/><span>{formatCount(replies)}</span></a><div className="actions-end"><Reaction kind="save" a={a} id={x.id} label/>{!x.topic&&<Remakes a={a} x={x} items={items} action/>}</div></div>}
 </div></article>}
 
 /** Feed presentation: compact list rows or an image grid. Stored per browser. */
@@ -47,23 +47,27 @@ function useFeedPosition(feed:React.RefObject<HTMLDivElement|null>){
   useEffect(()=>{
     const here=()=>location.pathname+location.search,key=()=>'feed:'+here(),el=scroller(feed.current)
     const nav=(performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined)?.type
-    const returning=nav==='back_forward'||sessionStorage.restoreFeed===here()
-    sessionStorage.removeItem('restoreFeed')
-    if(returning){const y=Number(sessionStorage[key()]||0);if(el)el.scrollTop=y;else scrollTo(0,y)}
+    let returning=nav==='back_forward',y=0
+    try {
+      returning ||= sessionStorage.restoreFeed===here()
+      if (returning) sessionStorage.removeItem('restoreFeed')
+      y=Number(sessionStorage[key()]||0)
+    } catch { /* Browsing still works with storage disabled. */ }
+    if(returning){if(el)el.scrollTop=y;else scrollTo(0,y)}
     else{const match=location.hash.match(/^#more-(\d+)$/);if(match){const post=feed.current?.querySelectorAll<HTMLElement>('.posts > *')[Number(match[1])];post?.scrollIntoView({block:'start'});post?.querySelector<HTMLElement>('.post-title a')?.focus({preventScroll:true})}}
-    const store=()=>{const s=scroller(feed.current);sessionStorage[key()]=String(s?s.scrollTop:scrollY)}
+    const store=()=>{const s=scroller(feed.current);try{sessionStorage[key()]=String(s?s.scrollTop:scrollY)}catch{}}
     window.addEventListener('pagehide',store);return()=>window.removeEventListener('pagehide',store)},[feed])}
 
 export default function Board({d,a,reload}:{d:Data,a:Actions,reload:()=>Promise<unknown>}){
 const [view,V]=useState<View>(storedView),[filters,F]=useState(false),[discover,X]=useState(false),[loading,L]=useState(false)
 const feed=useRef<HTMLDivElement>(null),more=useRef<HTMLButtonElement>(null),busy=useRef(false),tried=useRef(0)
-const board=d.board!,index=board.index,p=new URLSearchParams(location.search),page=location.pathname.slice(1),c=['software','hardware'].includes(page)?page:'',sort=p.get('sort')||'Hot',q=p.get('q')||p.get('tag')
-const chips=[...p].filter(([k,v])=>v&&!HIDDEN_PARAMS.includes(k)),hasMore=board.total>d.items.length&&d.items.length<500
+const board=d.board!,index=board.index,p=new URLSearchParams(location.search),page=location.pathname.slice(1),c=['software','hardware'].includes(page)?page:'',sort=Object.hasOwn(SORTS,p.get('sort')||'')?p.get('sort'):'Hot',q=p.get('q')||p.get('tag')
+const chips=[...new Map(p)].filter(([k,v])=>v&&!HIDDEN_PARAMS.includes(k)),hasMore=board.total>d.items.length&&d.items.length<500
 function href(key:string,val:string){let query=new URLSearchParams(p);query.delete('limit');if(val)query.set(key,val);else query.delete(key);if(key==='sort')query.delete('days');const s=query.toString();return location.pathname+(s?'?'+s:'')}
 function choose(v:View){V(v);try{localStorage.feedView=v}catch{}}
 useFeedPosition(feed)
 // Load the next page in place: the URL keeps the new limit, so Back and reload return to the same depth.
-async function loadMore(auto=false){if(busy.current||!hasMore||(auto&&tried.current>=d.items.length))return;tried.current=d.items.length;busy.current=true;L(true);const u=new URL(location.href);u.searchParams.set('limit',String(d.items.length+12));u.hash='';history.replaceState(history.state,'',u);try{await reload()}finally{busy.current=false;L(false)}}
+async function loadMore(auto=false){if(busy.current||!hasMore||(auto&&tried.current>=d.items.length))return;tried.current=d.items.length;busy.current=true;L(true);const previous=location.href,u=new URL(previous);u.searchParams.set('limit',String(d.items.length+12));u.hash='';history.replaceState(history.state,'',u);try{if(!await reload())history.replaceState(history.state,'',previous)}finally{busy.current=false;L(false)}}
 useEffect(()=>{const el=more.current;if(!el||!('IntersectionObserver' in window))return;const o=new IntersectionObserver(e=>{if(e[0]?.isIntersecting)void loadMore(true)},{rootMargin:'600px 0px'});o.observe(el);return()=>o.disconnect()})
 const softwareLinks:[string,string][]=[['Open for adoption','Open for Adoption'],['Contributors needed','Looking for Contributors'],['Repositories','Repositories']]
 return <div className="split board">
@@ -89,7 +93,7 @@ return <div className="split board">
 {loading&&<div className={'posts '+view} aria-hidden="true">{[0,1,2].map(i=><div key={i} className="post skeleton-post"><span className="thumb"/><span><i/><i/><i/></span></div>)}</div>}
 </div></section>
 <aside className="discovery" aria-label="Discover"><Discovery board={board} a={a}/></aside>
-{filters&&<Dialog title="Feed filters" close={()=>F(false)}><form onSubmit={e=>{e.preventDefault();const params=new URLSearchParams();for(let [k,v] of new FormData(e.currentTarget))if(v)params.set(k,String(v));location.search=params.toString()||'?'}}>{['tag','q','days'].map(k=><input type="hidden" key={k} name={k} value={p.get(k)||''}/>)}{[['sort',...Object.keys(SORTS)],['show','',...VIEW_OPTIONS],...(!c?[['community','','software','hardware']]:[])].map(([k,...options])=><label key={k}>{k}<select name={k} defaultValue={p.get(k)||options[0]}>{options.map(t=><option key={t} value={t}>{t||'All'}</option>)}</select></label>)}<div className="fields">{FILTER_FIELDS.map(k=><label key={k}>{k}<input name={k} defaultValue={p.get(k)||''}/></label>)}</div><div className="row"><button className="primary">Apply filters</button><a className="btn" href={location.pathname}>Reset</a></div></form></Dialog>}
+{filters&&<Dialog title="Feed filters" close={()=>F(false)}><form onSubmit={e=>{e.preventDefault();const params=new URLSearchParams();for(let [k,v] of new FormData(e.currentTarget))if(v)params.set(k,String(v));if(params.get('sort')!=='Top')params.delete('days');location.search=params.toString()||'?'}}>{['tag','q','days'].map(k=><input type="hidden" key={k} name={k} value={p.get(k)||''}/>)}{[['sort',...Object.keys(SORTS)],['show','',...VIEW_OPTIONS],...(!c?[['community','','software','hardware']]:[])].map(([k,...options])=><label key={k}>{k}<select name={k} defaultValue={p.get(k)||options[0]}>{options.map(t=><option key={t} value={t}>{t||'All'}</option>)}</select></label>)}<div className="fields">{FILTER_FIELDS.map(k=><label key={k}>{k}<input name={k} defaultValue={p.get(k)||''}/></label>)}</div><div className="row"><button className="primary">Apply filters</button><a className="btn" href={location.pathname}>Reset</a></div></form></Dialog>}
 {discover&&<Dialog title="Discover" close={()=>X(false)}><div className="discovery in-dialog"><Discovery board={board} a={a}/></div></Dialog>}
 </div>}
 
@@ -98,17 +102,19 @@ export function Discovery({board,a}:{board:BoardMeta,a:Actions}){return <><Trend
 
 function TrendingTopics({trending}:{trending:BoardMeta['trending']}){
   const [range,S]=useState(()=>{try{const r=localStorage.trendRange;return TREND_RANGES.some(([,d])=>d===r)?r:'7'}catch{return '7'}})
+  const heading=useId()
   const list=trending?.[range]||[]
-  return <section className="trending" aria-labelledby="trending-title"><h2 id="trending-title">Trending topics</h2>
+  return <section className="trending" aria-labelledby={heading}><h2 id={heading}>Trending topics</h2>
   <label className="range"><span className="sr-only">Trending period</span><select value={range} onChange={e=>{S(e.target.value);try{localStorage.trendRange=e.target.value}catch{}}}>{TREND_RANGES.map(([t,d])=><option key={t} value={d}>{t}</option>)}</select></label>
   {list.length?<ol className="topics">{list.map(([t,n],i)=><li key={t}><a href={'/search?tag='+encodeURIComponent(t)}><span className="rank">{i+1}</span><span className="topic">{t}</span><span className="uses">{n.toLocaleString()} {n===1?'post':'posts'}</span></a></li>)}</ol>:<p className="muted empty-side">No new projects in this period.</p>}
   <a className="see-all" href="/topics">Browse all topics<ArrowRight aria-hidden="true"/></a></section>}
 
 function NeedsHelp({board,a}:{board:BoardMeta,a:Actions}){
+  const heading=useId()
   const list=board.questions||[]
-  return <section className="needs-help" aria-labelledby="help-title"><h2 id="help-title">Needs help</h2>
+  return <section className="needs-help" aria-labelledby={heading}><h2 id={heading}>Needs help</h2>
   {list.length?<ul className="questions">{list.map(x=><li key={x.id}><Avatar user={x.user} size={36}/><div><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time></p>
   <a className="question" href={link(x)}>{x.title}</a>
   <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{formatCount(x.replies)} {x.replies===1?'reply':'replies'}</a><a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a></p></div></li>)}</ul>
   :<p className="muted empty-side">No open questions right now.</p>}
-  <a className="see-all" href="/?sort=Needs+help">See all questions<ArrowRight aria-hidden="true"/></a></section>}
+  <a className="see-all" href="/?sort=Needs+help&show=Discussions">See all questions<ArrowRight aria-hidden="true"/></a></section>}

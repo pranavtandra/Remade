@@ -59,7 +59,7 @@ export function CombinePage({
         Choose at least two sources. Check their licenses and confirm
         permissions before publishing.
       </p>
-      <select value="" onChange={(e) => I([...ids, e.target.value])}>
+      <select aria-label="Add another project" value="" onChange={(e) => I([...ids, e.target.value])}>
         <option disabled value="">
           Add another project
         </option>
@@ -198,7 +198,7 @@ export function Adoption({
               action: "adopt",
               target: x.id,
               body: Array.from(new FormData(e.currentTarget))
-                .map(([k, v]) => k + " · " + v)
+                .map(([k, v]) => k + " · " + String(v).trim())
                 .join("\n"),
             });
           }}
@@ -217,7 +217,7 @@ export function Adoption({
           ].map((k) => (
             <label key={k}>
               {k}
-              <input required name={k} maxLength={500} />
+              <input required pattern={".*\\S.*"} title="Enter a non-blank value" name={k} maxLength={500} />
             </label>
           ))}
           <button className="primary">Submit request</button>

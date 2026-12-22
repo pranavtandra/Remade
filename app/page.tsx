@@ -6,7 +6,7 @@ import {Inbox,Notifications} from './inbox'
 import Project,{Matches,Facts} from './project'
 import {Thumbnail} from './art'
 
-import { software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
+import { allowed, software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
 import { safeNext } from "../lib/redirect";
 import { SignIn, SignUp, ForgotPassword, ResetPassword, ProfileForm, AccountSettings, signOut, type ProfileInput } from "./auth";
 import { createClient } from "../lib/supabase/client";
@@ -16,7 +16,7 @@ import {
   Explanation,
   Totals,
 } from "./community";
-import { useState, useEffect, isValidElement, type ReactNode } from "react";
+import { useRef, useState, useEffect, isValidElement, type ReactNode } from "react";
 import { Boxes } from "lucide-react";
 import {
   blank,
@@ -40,25 +40,49 @@ export default function Page() {
     [limit, N] = useState(9),
 
     [error, E] = useState("");
-  async function request(payload: object = {}): Promise<Data | undefined> {
-    try {
-      let res = await fetch("/api", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({path:location.pathname+location.search,...payload,...(["/","/software","/hardware","/explore","/search","/topics"].includes(location.pathname)?{board:location.pathname+location.search}:{})}),
-        }),
-        d = await res.json();
-      if (!res.ok || d.error) {
-        E(d.error || "Service temporarily unavailable. Please try again.");
-
-        return;
+  // Each reply is a complete snapshot. Serialize writes and reads so a slow
+  // refresh cannot overwrite a newer change. Coalesce repeated submissions.
+  const queue = useRef(Promise.resolve<void>(undefined));
+  const pending = useRef(new Map<string, Promise<Data | undefined>>());
+  const [submitting, setSubmitting] = useState(false);
+  const [identifying, setIdentifying] = useState(false);
+  function request(payload: object = {}): Promise<Data | undefined> {
+    const path = location.pathname + location.search;
+    const body = JSON.stringify({
+      path, ...payload,
+      ...(data && "action" in payload ? { expectedViewer: data.auth?.viewer?.id ?? data.me } : {}),
+      ...(["/", "/software", "/hardware", "/explore", "/search", "/topics"].includes(location.pathname) ? { board: path } : {}),
+    });
+    const active = pending.current.get(body);
+    if (active) return active;
+    const task = queue.current.then(async () => {
+      try {
+        const res = await fetch("/api", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body, signal: AbortSignal.timeout(45000),
+        });
+        const d = await res.json();
+        if ((res.status === 401 && data?.me) || res.status === 409 ||
+            d.error === "Account changed. Reload before continuing.") {
+          location.reload();
+          return;
+        }
+        if (!res.ok || d.error) {
+          E(d.error || "Service temporarily unavailable. Please try again.");
+          return;
+        }
+        E("");
+        set(d);
+        return d as Data;
+      } catch {
+        E("Connection failed or timed out. Check your connection and reload.");
+      } finally {
+        pending.current.delete(body);
       }
-      E("");
-      set(d);
-      return d;
-    } catch {
-      E("Connection failed. Reload to retry.");
-    }
+    });
+    pending.current.set(body, task);
+    queue.current = task.then(() => {});
+    return task;
   }
   useEffect(() => {
     applyTheme();
@@ -66,7 +90,20 @@ export default function Page() {
   }, []);
   useEffect(() => {
     void request();
+    const restored = (e: PageTransitionEvent) => { if (e.persisted) void request(); };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
   }, []);
+  const account = data?.auth?.viewer?.id ?? data?.me;
+  useEffect(() => {
+    if (account === undefined || !("BroadcastChannel" in window)) return;
+    const channel = new BroadcastChannel("remade-session");
+    channel.onmessage = (event) => {
+      if (event.data !== account) location.reload();
+    };
+    channel.postMessage(account);
+    return () => channel.close();
+  }, [account]);
   // Live updates: Supabase Realtime for messages and notifications, polling as the demo fallback.
   const live = data?.auth?.viewer?.id;
   useEffect(() => {
@@ -124,13 +161,14 @@ export default function Page() {
       go(auth(location.pathname + location.search));
       return;
     }
-    return request({ action: "event", kind, target, body, ref });
+    const selected = ["vote", "save", "follow"].includes(kind) ? !has(kind, target) : undefined;
+    return request({ action: "event", kind, target, body, ref, selected });
   }
   const count = (kind: string, target: string) => countOf(data!, kind, target);
   const has = (kind: string, target: string) =>
     mine.some((e) => e.kind === kind && e.target === target);
   const votes = (x: Item) => count("vote", x.id);
-  const a={act,has,me,auth,...(supa?{request}:{})}
+  const a={act,has,me,account,auth,...(supa?{request}:{})}
   function author(u:string){return <Author user={u}/>}
   function social(u: string, ref = "") {
     return u === me ? null : (
@@ -142,7 +180,7 @@ export default function Page() {
       </>
     );
   }
-function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items={builds} votes={votes(x)} replies={count('comment',x.id)} extra={extra}/>}
+function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items={builds.filter(item=>!item.draft)} votes={votes(x)} replies={count('comment',x.id)} extra={extra}/>}
   function grid(arr: Item[]) {
     return arr.length ? (
       <>
@@ -167,6 +205,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
         {options.map((o) => (
           <button
             key={o}
+            aria-pressed={selected === o}
             className={selected === o ? "selected" : ""}
             onClick={() => change(o)}
           >
@@ -182,11 +221,13 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
       go("/onboarding?next=" + encodeURIComponent(location.pathname + location.search));
       return null;
     }
-    if (supa && !me && ["messages", "notifications", "collections", "inventory", "settings", "onboarding", "new", "create"].includes(page)) {
+    const protectedPage = ["messages", "notifications", "collections", "inventory", "settings", "onboarding", "new", "create"].includes(page)
+      || (page === "profile" && !id) || (page === "workshop" && id === "create") || ["edit", "remake"].includes(mode);
+    if (!me && protectedPage) {
       go(auth(location.pathname + location.search));
       return null;
     }
-    if (supa && (page === "login" || page === "signup") && me) {
+    if ((page === "login" || page === "signup") && me && !submitting) {
       go(safeNext(params.get("next")));
       return null;
     }
@@ -205,7 +246,23 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
         </>
       );
     }
-    if(page==="new"&&!me)return <a href={auth(location.pathname+location.search)}>Sign in</a>; if (page === "combine")
+    const unavailable = <Empty><a href="/">This page is unavailable. Return home →</a></Empty>;
+    if (location.pathname.split("/").length > 4 ||
+        (mode && (!["workshop", "build"].includes(page) || !["edit","remake","lineage"].includes(mode))) ||
+        (id && !["build","workshop","matches","compare","profile","materials","messages","create"].includes(page)) ||
+        (page === "create" && id && !asCommunity(id)) ||
+        (page === "workshop" && id && id !== "create" && !b) ||
+        (mode === "edit" && (!b || (b.user !== me && b.maintainer !== me))) ||
+        (mode === "remake" && (!b || !allowed(b))) ||
+        (page === "messages" && id && (safeDecode(id) === me || !data!.users.includes(safeDecode(id))))) return unavailable;
+    if (b?.draft && ["build", "workshop", "compare", "matches"].includes(page) && mode !== "edit") {
+      if (b.user !== me || mode || page === "compare" || page === "matches") return unavailable;
+      location.replace(url(b) + "/edit");
+      return null;
+    }
+    if ((page === "create" || page === "new") && sources.some(id => !builds.some(x => x.id === id && allowed(x) && !x.draft)))
+      return unavailable;
+    if (page === "combine")
       return <CombinePage items={builds} start={sources} auth={auth} />;
 
     if (page === "login" || page === "signup") {
@@ -215,19 +272,11 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
           className="panel narrow auth"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (
-              await request({
-                action: page,
-                ...Object.fromEntries(new FormData(e.currentTarget)),
-              })
-            ) {
-              let path = params.get("next") || (reg ? "/onboarding" : "/");
-              go(
-                /^\/[a-z0-9_/?=&.,%-]*$/i.test(path) && !path.startsWith("//")
-                  ? path
-                  : "/",
-              );
-            }
+            if (submitting) return;
+            setSubmitting(true);
+            if (await request({ action: page, ...Object.fromEntries(new FormData(e.currentTarget)) })) {
+              go(safeNext(params.get("next"), reg ? "/onboarding" : "/"));
+            } else setSubmitting(false);
           }}
         >
           <h1>{reg ? "Join Remade" : "Sign in"}</h1>
@@ -239,8 +288,9 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
           {demo && (
             <button
               type="button"
-              className="btn wide"
+              className="btn wide" disabled={submitting}
               onClick={async () => {
+                setSubmitting(true);
                 const name = "judge" + Date.now();
                 if (
                   await request({
@@ -250,30 +300,24 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
                     password: crypto.randomUUID(),
                   })
                 ) {
-                  let path = params.get("next") || "/";
-                  go(
-                    /^\/[a-z0-9_/?=&.,%-]*$/i.test(path) &&
-                      !path.startsWith("//")
-                      ? path
-                      : "/",
-                  );
-                }
+                  go(safeNext(params.get("next")));
+                } else setSubmitting(false);
               }}
             >
               Try demo as a new maker →
             </button>
           )}
           {demo && <div className="divider">or</div>}
-          {reg && <input required name="name" placeholder="Username" />}
-          <input required type="email" name="email" placeholder="Email" />
+          {reg && <input required aria-label="Username" autoComplete="username" maxLength={25} name="name" placeholder="Username" />}
+          <input required aria-label="Email" autoComplete="email" type="email" name="email" placeholder="Email" />
           <input
             required
-            type="password"
+            type="password" aria-label="Password" autoComplete={reg ? "new-password" : "current-password"} maxLength={128}
             name="password"
             minLength={8}
             placeholder="Password (8+ characters)"
           />
-          <button className="primary wide">
+          <button className="primary wide" disabled={submitting}>
             {reg ? "Create account" : "Sign in"}
           </button>
           <p className="switch">
@@ -287,20 +331,22 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
     }
     if (
       page === "new" || page === "create" ||
-      id === "create" ||
+      (page === "workshop" && id === "create") ||
       mode === "remake" ||
       mode === "edit"
     )
       return me ? (
         <Editor
           sources={builds.filter((x) => sources.includes(x.id))}
-          owner={me}
+          owner={viewer?.id ?? me}
+          maintainerEdit={mode === "edit" && !!b && b.user !== me}
           initial={
             mode === "edit" && b
               ? b
               : mode === "remake" && b
                 ? {
                     ...blank,
+                    ...draftDefaults(software(b) ? "software" : "hardware", "Project"),
                     parent: id,
                     community: b.community,
                     stack: b.stack,
@@ -363,7 +409,8 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
                   let result = await fetch("/api", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "analyze", target: x.id }),
+                    body: JSON.stringify({ action: "analyze", target: x.id, expectedViewer: account }),
+                    signal: AbortSignal.timeout(20000),
                   });
                   if (!result.ok)
                     alert(
@@ -390,18 +437,17 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
           <Matches x={b} builds={builds} a={a} limit={6}/>
         </>
       );
-    if (page === "compare" && b)
+    if (page === "compare" && b && !b.topic) {
+      const alternatives = builds.filter(x => x.id !== b!.id);
+      const other = alternatives.find(x => x.id === q) ?? alternatives[0];
+      if (!other) return <Empty>No other builds available to compare.</Empty>;
       return (
         <>
           <h1>Compare builds</h1>
-          {builds
-            .filter((y) => y.id === q)
-            .map((y) => (
-              <Explanation key={y.id} a={b!} b={y} />
-            ))}
+          <Explanation a={b} b={other} />
           <select
             aria-label="Compare with"
-            value={q}
+            value={other.id}
             onChange={(e) => go("/compare/" + id + "?q=" + e.target.value)}
           >
             {builds
@@ -413,12 +459,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               ))}
           </select>
           <div className="compare">
-            {[
-              b,
-              builds.find((x) => x.id === q) ||
-                builds.find((x) => x !== b) ||
-                b,
-            ].map((x) => (
+            {[b, other].map((x) => (
               <section key={x.id} className="panel">
                 <div className="thumb wide"><Thumbnail x={x}/></div>
                 <h2>
@@ -434,6 +475,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
           </div>
         </>
       );
+    }
     if ((page === "build" || page === "workshop") && b) return <Project key={b.id} b={b} d={data!} a={a} request={request} mode={mode}/>;
     let inventory = mine.filter((e) => e.kind === "inventory"),
       left = (e: (typeof events)[number]) =>
@@ -446,7 +488,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
         .map((e) => e.body)
         .join(", ");
     if (page === "inventory" || page === "discover") {
-      let s = query || stock;
+      let s = query.trim() || stock;
       return (
         <>
           <div className="panel narrow">
@@ -463,28 +505,40 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
                 then review the suggested names before saving
                 <input
                   type="file"
+                  disabled={identifying || submitting}
                   accept="image/jpeg,image/png,image/webp"
                   onChange={(e) => {
                     let f = e.target.files?.[0];
                     if (!f) return;
+                    e.currentTarget.value = "";
                     if (f.size > 4000000)
                       return alert("Choose a photo under 4 MB");
+                    setIdentifying(true);
                     let r = new FileReader();
+                    r.onerror = () => {
+                      setIdentifying(false);
+                      E("Could not read this photo. Try another image.");
+                    };
                     r.onload = async () => {
                       try {
                         let res = await fetch("/api", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({
-                            action: "identify",
+                            action: "identify", expectedViewer: account,
                             photo: r.result,
                           }),
+                          signal: AbortSignal.timeout(20000),
                         });
                         let result = await res.json();
-                        if (result.names) Q(result.names);
-                        else alert(result.error || "No materials identified.");
+                        if (typeof result.names === "string" && result.names.trim()) {
+                          Q(result.names.trim());
+                          E("");
+                        } else E(result.error || "No materials identified.");
                       } catch {
-                        alert("Enter materials manually.");
+                        E("Could not identify materials. Try again or enter them manually.");
+                      } finally {
+                        setIdentifying(false);
                       }
                     };
                     r.readAsDataURL(f);
@@ -497,7 +551,9 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
                 configured OpenAI key.
               </small>
             )}
+            {identifying && <p role="status">Identifying materials…</p>}
             <textarea
+              aria-label="Discarded materials" maxLength={500} disabled={submitting || identifying}
               placeholder="Two laptop fans, USB cable, scrap wood, cardboard"
               value={query}
               onChange={(e) => Q(e.target.value)}
@@ -506,7 +562,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               Quantity of this item or bundle
               <input
                 type="number"
-                min="1"
+                min="1" max="100000" disabled={submitting}
                 value={quantity}
                 onChange={(e) => U(e.target.value)}
               />
@@ -514,12 +570,11 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
             <div className="row">
               <button
                 className="primary"
-                disabled={!query.trim()}
+                disabled={submitting || identifying || query.length > 500 || !query.trim() || !Number.isInteger(+quantity) || +quantity < 1 || +quantity > 100000}
                 onClick={async () => {
-                  if (
-                    await act("inventory", crypto.randomUUID(), query, quantity)
-                  )
-                    Q("");
+                  setSubmitting(true);
+                  if (await act("inventory", crypto.randomUUID(), query.trim(), quantity)) Q("");
+                  setSubmitting(false);
                 }}
               >
                 Add to My Materials
@@ -534,10 +589,10 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               </a>
             </div>
             {inventory.length > 0 && (
-              <select value={project} onChange={(e) => B(e.target.value)}>
+              <select aria-label="Completed build" value={project} onChange={(e) => B(e.target.value)}>
                 <option value="">Select a completed build to record use</option>
                 {builds
-                  .filter((x) => x.user === me && x.status === "Completed")
+                  .filter((x) => x.user === me && !software(x) && !x.draft && x.status === "Completed")
                   .map((x) => (
                     <option value={x.id} key={x.id}>
                       {x.title}
@@ -548,7 +603,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
             {inventory.map((e) => (
               <p key={e.id}>
                 {left(e)} × {e.body}{" "}
-                {project && left(e) > 0 && (
+                {project && left(e) > 0 && !mine.some(x => x.kind === "use" && x.target === e.target && x.ref === project) && (
                   <button
                     onClick={() => {
                       let n = prompt("How many did you use?", "1");
@@ -665,8 +720,11 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
         </>
       );
     if (page === "profile") {
-      let u = safeDecode(id) || me,
-        drafts = items.filter((x) => x.user === u && x.draft),
+      const requested = safeDecode(id) || me;
+      const u = data!.users.find(name => name === requested) ??
+        (supa && data!.users.find(name => name.toLowerCase() === requested.toLowerCase()));
+      if (!u) return unavailable;
+      const drafts = items.filter((x) => x.user === u && x.draft),
         arr = builds.filter((x) => x.user === u && !x.draft);
       return (
         <>
@@ -698,10 +756,16 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
               "Collaborations",
               "Collections",
               "Impact",
-              ...(u === me && drafts.length ? ["Drafts"] : []),
+              ...(u === me ? ["Drafts"] : []),
             ],
             detail,
-            D,
+            tab => {
+              const dest = new URL(location.href);
+              dest.searchParams.set("tab", tab);
+              history.replaceState(history.state, "", dest);
+              N(9);
+              D(tab);
+            },
           )}
           {detail === "Impact" ? (
             <Totals items={arr} events={events} />
@@ -770,7 +834,7 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
           </div>
         </>
       );
-    if(page==='materials'&&id)return <><h1>{safeDecode(id)}</h1>{grid(builds.filter(x=>x.materials.toLowerCase().includes(safeDecode(id).toLowerCase())))}</>
+    if(page==='materials'&&id)return <><h1>{safeDecode(id)}</h1>{grid(builds.filter(x=>split(x.materials).some(m=>m.toLowerCase()===safeDecode(id).toLowerCase())))}</>
 if (page === "topics" && data?.board) return <Topics topics={data.board.popular} />;
 return data?.board?<Board d={data} a={a} reload={()=>request()}/>:<Empty><a href="/">This page is unavailable. Return home →</a></Empty>
 }
@@ -779,7 +843,9 @@ const node = view();
   const messages = notices.filter((e) => e.ref?.startsWith("/messages")).length;
   return (
     <Shell
+      key={account}
       me={me}
+      account={account}
       page={page}
       q={q}
       newPost={"/new?community=" + (community || b?.community || "hardware")}

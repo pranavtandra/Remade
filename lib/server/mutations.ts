@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { analyze } from "../../app/analysis";
-import { blank, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
+import { blank, isGithubRepo, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
 import { supabaseUrl } from "../supabase/env";
 import { bestEffort } from "../errors";
 import { friendlyError, isUuid, relationshipKind, splitStepTarget, toColumns } from "./mapping";
@@ -38,13 +38,20 @@ function validate(b: Item, publish: boolean) {
   if (b.community !== "software" && b.community !== "hardware") fail("Choose a community.");
   if (!b.title.trim() || !b.summary.trim()) fail("Provide a title and description.");
   if (b.title.length > 200) fail("Keep the title under 200 characters.");
-  if (b.repo && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(b.repo)) fail("Use a https://github.com/owner/repository URL.");
-  if (b.demoUrl && !/^https:\/\/\S+$/.test(b.demoUrl)) fail("The live demo must be an HTTPS link.");
+  if (b.repo && !isGithubRepo(b.repo)) fail("Use a https://github.com/owner/repository URL.");
+  if (b.demoUrl && (!/^https:\/\/\S+$/.test(b.demoUrl) || !URL.canParse(b.demoUrl))) fail("The live demo must be an HTTPS link.");
   if (!/^\d{0,6}$/.test(b.devices)) fail("Device count must be a whole number.");
   if (b.completion && (!/^\d{1,3}$/.test(b.completion) || +b.completion > 100)) fail("Completion must be 0 to 100.");
   for (const k of ["kg", "hours", "cost"] as const)
     if (b[k].trim() && !(Number.isFinite(+b[k]) && +b[k] >= 0 && +b[k] < 1e6)) fail("Use valid numbers for weight, hours and cost.");
-  if (b.topic && b.status === "Poll" && new Set(lines(b.tasks)).size < 2) fail("Add two distinct poll options.");
+  if (b.topic && b.status === "Poll") {
+    const options = lines(b.tasks);
+    if (options.length < 2 || new Set(options).size !== options.length) fail("Add at least two unique poll options.");
+    if (options.some((option) => option.length > 300)) fail("Keep poll options to 300 characters or fewer.");
+    b.tasks = options.join("\n");
+  }
+  if (publish && !b.topic && lines(b.tasks).some(task => task.length > 300))
+    fail("Keep tasks to 300 characters or fewer.");
   if (!publish || b.topic) return;
   if (software(b) ? b.reuse.trim().length < 20 : !split(b.materials).length || ![b.source, b.original, b.use].every((x) => x.trim()))
     fail("Provide a title, description and complete reuse details with valid numbers.");
@@ -157,7 +164,19 @@ async function profileId(ctx: Ctx, username: string) {
 }
 
 /** Insert the row, or delete it when it already exists (votes, saves, follows, mutes…). */
-async function toggle(ctx: Ctx, table: string, row: Record<string, unknown>) {
+async function toggle(ctx: Ctx, table: string, row: Record<string, unknown>, selected?: boolean) {
+  // A stale tab can submit the same intention twice. Use the unique keys
+  // instead of reading, inverting and writing the current state.
+  if (selected === true) {
+    check(await ctx.sb.from(table).upsert(row, { ignoreDuplicates: true }));
+    return;
+  }
+  if (selected === false) {
+    let remove = ctx.sb.from(table).delete();
+    for (const [key, value] of Object.entries(row)) remove = remove.eq(key, value);
+    check(await remove);
+    return;
+  }
   let q = ctx.sb.from(table).select("*", { count: "exact", head: true });
   for (const [k, v] of Object.entries(row)) q = q.eq(k, v);
   const { count } = await q.throwOnError();
@@ -202,12 +221,26 @@ async function updateProfile(ctx: Ctx, input: unknown) {
   if (p.interests !== undefined) patch.interests = [...new Set(p.interests)];
   if (p.communities !== undefined) patch.communities = p.communities;
   if (p.onboarded !== undefined) patch.onboarded = p.onboarded;
-  if (p.avatar !== undefined) {
-    const prefix = supabaseUrl.replace(/\/$/, "") + "/storage/v1/object/public/avatars/" + v.id + "/";
-    if (p.avatar && !p.avatar.startsWith(prefix)) fail("Upload your picture through Remade.");
+  const avatarPrefix = supabaseUrl.replace(/\/$/, "") + "/storage/v1/object/public/avatars/" + v.id + "/";
+  function ownedAvatar(url: string) {
+    if (!url.startsWith(avatarPrefix)) return;
+    const name = url.slice(avatarPrefix.length);
+    if (name.endsWith(".jpg") && isUuid(name.slice(0, -4))) return v.id + "/" + name;
+  }
+  const oldPath = ownedAvatar(v.avatar);
+  if (p.avatar !== undefined && p.avatar !== v.avatar) {
+    if (p.avatar && !ownedAvatar(p.avatar)) fail("Upload your picture through Remade.");
     patch.avatar_url = p.avatar;
   }
-  check(await ctx.sb.from("profiles").update(patch).eq("id", v.id).select("id").single(), "Could not save your profile.");
+  if (Object.keys(patch).length) check(await ctx.sb.from("profiles").update(patch).eq("id", v.id).select("id").single(), "Could not save your profile.");
+  // An abandoned or rejected replacement must leave the old file intact.
+  if (oldPath && patch.avatar_url !== undefined)
+    await bestEffort("Could not remove old avatar", async () => {
+      check(await ctx.sb.storage.from("avatars").remove([oldPath]));
+    });
+  Object.assign(v, p);
+  if (p.username !== undefined) v.usernameConfirmed = true;
+  if (p.interests) v.interests = [...new Set(p.interests)];
   // Preferred communities double as memberships so the Following view and For You use them.
   if (p.communities) {
     const remove = ctx.sb.from("community_memberships").delete().eq("user_id", v.id);
@@ -218,6 +251,7 @@ async function updateProfile(ctx: Ctx, input: unknown) {
 
 const eventSchema = z.object({
   kind: z.enum(["join", "mute", "interest", "quiet", "silence", "preference", "accepted", "poll", "vote", "save", "follow", "message", "comment", "inventory", "use", "bio", "done", "block", "report"]),
+  selected: z.boolean().optional(),
   target: z.string().max(300),
   body: z.string().max(4000),
   ref: z.string().max(300),
@@ -226,23 +260,23 @@ const eventSchema = z.object({
 async function event(ctx: Ctx, input: unknown) {
   const parsed = eventSchema.safeParse(input);
   if (!parsed.success) fail("Invalid entry");
-  const { kind, target, body, ref } = parsed.data!, v = ctx.viewer!, sb = ctx.sb;
+  const { kind, target, body, ref, selected } = parsed.data!, v = ctx.viewer!, sb = ctx.sb;
   switch (kind) {
     case "vote": {
       if (!isUuid(target)) fail("Unknown post.");
       const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
-      return count ? toggle(ctx, "project_votes", { project_id: target, user_id: v.id }) : toggle(ctx, "comment_votes", { comment_id: target, user_id: v.id });
+      return count ? toggle(ctx, "project_votes", { project_id: target, user_id: v.id }, selected) : toggle(ctx, "comment_votes", { comment_id: target, user_id: v.id }, selected);
     }
     case "save": {
       if (!isUuid(target)) fail("Unknown post.");
       const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
       if (!count) fail("Only posts can be saved.");
-      return toggle(ctx, "bookmarks", { project_id: target, user_id: v.id });
+      return toggle(ctx, "bookmarks", { project_id: target, user_id: v.id }, selected);
     }
     case "follow": {
       const id = await profileId(ctx, target);
       if (id === v.id) fail("You can't follow yourself.");
-      return toggle(ctx, "follows", { follower_id: v.id, followee_id: id });
+      return toggle(ctx, "follows", { follower_id: v.id, followee_id: id }, selected);
     }
     case "quiet":
       return toggle(ctx, "user_mutes", { user_id: v.id, target_id: await profileId(ctx, target) });
@@ -341,10 +375,15 @@ export async function mutate(ctx: Ctx, p: Record<string, unknown>): Promise<stri
     case "delete":
       await remove(ctx, p.target);
       return "/profile/" + ctx.viewer!.username;
-    case "read":
-      if (isUuid(p.target)) check(await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", p.target).select("id").single());
-      else check(await sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("recipient_id", ctx.viewer!.id).is("read_at", null));
+    case "read": {
+      const ids = Array.isArray(p.target) ? p.target : [p.target];
+      if (p.target !== undefined && (!ids.length || ids.length > 100 || !ids.every(isUuid)))
+        fail("Unknown notification.");
+      const mark = sb.from("notifications").update({ read_at: new Date().toISOString() })
+        .eq("recipient_id", ctx.viewer!.id).is("read_at", null);
+      check(await (p.target === undefined ? mark : mark.in("id", ids)));
       return;
+    }
     case "clear":
       check(await sb.from("notifications").delete().eq("recipient_id", ctx.viewer!.id).not("read_at", "is", null));
       return;
@@ -361,7 +400,7 @@ export async function mutate(ctx: Ctx, p: Record<string, unknown>): Promise<stri
       return;
     }
     case "adopt":
-      if (!isUuid(p.target) || typeof p.body !== "string" || p.body.length < 20 || p.body.length > 4000) fail("Invalid or pending application.");
+      if (!isUuid(p.target) || typeof p.body !== "string" || p.body.trim().length < 20 || p.body.length > 4000) fail("Invalid or pending application.");
       check(await sb.from("adoption_requests").insert({ project_id: p.target, applicant_id: ctx.viewer!.id, body: p.body }), "Invalid or pending application.");
       return;
     case "decision":

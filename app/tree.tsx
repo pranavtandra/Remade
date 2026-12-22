@@ -22,9 +22,13 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
   let family = items.filter((x) => linked.has(x.id)),
     levels: Item[][] = [],
     visited = new Set<string>();
+  // Deleted or inaccessible ancestors cannot be drawn. They must not prevent
+  // the remaining projects (including the current one) from being laid out.
+  const available = new Set(family.map(x => x.id));
+  const visibleParents = (x: Item) => parents(x).filter(k => available.has(k));
   while (visited.size < family.length) {
     let row = family.filter(
-      (x) => !visited.has(x.id) && parents(x).every((k) => visited.has(k)),
+      (x) => !visited.has(x.id) && visibleParents(x).every((k) => visited.has(k)),
     );
     if (!row.length) break;
     levels.push(row);
@@ -33,8 +37,8 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
   let shown = new Set<string>();
   for (let x of levels.flat())
     if (
-      !parents(x).length ||
-      parents(x).some((k) => shown.has(k) && !collapsed.includes(k))
+      !visibleParents(x).length ||
+      visibleParents(x).some((k) => shown.has(k) && !collapsed.includes(k))
     )
       shown.add(x.id);
   let nodes = levels.flatMap((l, j) =>

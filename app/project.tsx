@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react'
+import {useEffect,useState,type ReactNode} from 'react'
 import dynamic from 'next/dynamic'
 import {ArrowLeft,Combine,GitFork,MessageSquare,Share2,Send,Mail} from 'lucide-react'
 import {Thumbnail} from './art'
@@ -42,11 +42,14 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
   const {items,events,me}=d,builds=items.filter(x=>!x.topic),id=b.id,sw=software(b),url=link(b)
   const ev=tally(events),count=(kind:string,target:string)=>countOf(d,kind,target)
   const [photo,P]=useState(0),[showTree,L]=useState(mode==='lineage')
+  useEffect(() => {
+    if (mode === 'lineage' && !location.hash) document.getElementById('lineage')?.scrollIntoView()
+  }, [mode])
   const {sources,remakes}=lineage(b,builds)
   const inspired=b.credit?items.find(t=>t.id===b.credit):undefined
   const history=ev.by('history',id)
   const people=[...new Set([b.user,b.maintainer,...ev.by('interest',id).map(e=>e.user)])].filter(Boolean)
-  const tasks=lines(b.tasks),steps=lines(b.steps)
+  const tasks=[...new Set(lines(b.tasks))],steps=lines(b.steps)
   return <div className="split project"><div className="pane" tabIndex={-1}><div className="pane-inner">
   <article className="detail">
   <a className="back" href={'/'+b.community} onClick={e=>{
@@ -64,11 +67,11 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
   {b.topic&&b.status==='Poll'&&<div className="poll">{tasks.map(t=>{let votes=ev.by('poll',id).filter(e=>e.body===t),n=votes.length;return <button className="btn" key={t} aria-pressed={votes.some(e=>e.user===me)} onClick={()=>a.act('poll',id,t)}>{t}<small>{n}</small></button>})}</div>}
   <div className="interact actions">
   <Reaction a={a} id={id} count={count('vote',id)}/>
-  <a href="#discussion" onClick={()=>requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.replybox textarea')?.focus())}><MessageSquare/>{formatCount(count('comment',id))} <span>{count('comment',id)===1?'Reply':'Replies'}</span></a>
+  <a aria-label={count('comment',id)+' comments'} href="#discussion" onClick={()=>requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.replybox textarea')?.focus())}><MessageSquare/>{formatCount(count('comment',id))} <span>{count('comment',id)===1?'Reply':'Replies'}</span></a>
   {!b.topic&&<Remakes a={a} items={builds} x={b}/>}
-  {!b.topic&&allowed(b)&&<a href={'/combine?parents='+id}><Combine/><span>Combine</span></a>}
-  <button onClick={()=>void shareLink(b.title,url)}><Share2/><span>Share</span></button>
-  {b.user!==me&&<a href={a.auth(messageHref(b.user,id))}><Send/><span>Message</span></a>}
+  {!b.topic&&allowed(b)&&<a aria-label="Combine" href={'/combine?parents='+id}><Combine/><span>Combine</span></a>}
+  <button aria-label="Share" onClick={()=>void shareLink(b.title,url)}><Share2/><span>Share</span></button>
+  {b.user!==me&&<a aria-label="Message" href={a.auth(messageHref(b.user,id))}><Send/><span>Message</span></a>}
   <Reaction kind="save" a={a} id={id}/>
   </div>
   <div className="next">{b.topic?<a className="btn" href={a.auth('/create/'+b.community+'?credit='+id)}>Build from this discussion</a>:allowed(b)?<a className="primary" href={a.auth(url+'/remake')}><GitFork/>Remake this build</a>:<span className="note">The creator asked for no remakes.</span>}

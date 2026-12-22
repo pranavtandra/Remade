@@ -1,5 +1,64 @@
-import { useState, useEffect } from "react";
-import { software, blank, asCommunity, switchCommunity, normalizeDraft, retype, typesFor, kindLocked, postType, topicCategories, projectStatuses, type Item } from "./model";
+import { useState, useEffect, useRef } from "react";
+import { software, blank, asCommunity, switchCommunity, normalizeDraft, retype, typesFor, kindLocked, postType, topicCategories, projectStatuses, lines, isGithubRepo, type Item } from "./model";
+
+function restore(key: string, initial: Item) {
+  try {
+    const draft = JSON.parse(localStorage.getItem(key) || "null");
+    if (
+      draft && draft.id === initial.id &&
+      Object.entries(blank).every(([k, v]) =>
+        k === "photos"
+          ? Array.isArray(draft.photos) && draft.photos.every((p: unknown) => typeof p === "string")
+          : !(k in draft) || typeof draft[k] === typeof v
+      )
+    ) return normalizeDraft({ ...blank, ...initial, ...draft });
+  } catch {
+    // Corrupt or inaccessible storage should never prevent opening the form.
+  }
+  return normalizeDraft({ ...blank, ...initial });
+}
+
+// Switching post type hides some input fields. Keep those edits locally, but
+// never include their contents in a different kind of post.
+function submission(value: Item) {
+  const draft = { ...value, tasks: lines(value.tasks).join("\n") };
+  const sw = software(draft);
+  const shared = ["title", "summary", "community", "category", "status", "cross", "topic",
+    "credit", "photos", sw ? "stack" : "materials"];
+  const project = ["history", "notes", "repo", "hardware", "specs", "requirements", "steps",
+    "level", "license", "parent", "change", "relationship", "extra"];
+  const details = sw
+    ? ["activity", "demoUrl", "reuse", "completion", "readme", "skills", "tasks", "permission"]
+    : ["source", "original", "use", "hours", "cost", "tools", "kg", "basis", "purchased", "disposal", "devices"];
+  const visible = new Set([...shared, ...(draft.topic
+    ? draft.status === "Poll" ? ["tasks"] : []
+    : [...project, ...details])]);
+  // Existing posts cannot change kind or community. Preserve legacy metadata.
+  if (draft.id) return draft.topic && draft.status !== "Poll" ? { ...draft, tasks: "" } : draft;
+  return { ...blank, ...Object.fromEntries(Object.entries(draft).filter(([k]) => visible.has(k))) };
+}
+
+function validation(item: Item) {
+  if (item.title.length > 200) return "Keep the title to 200 characters or fewer.";
+  if (Object.values(item).some(v => typeof v === "string" && v.length > 6000))
+    return "Keep each field to 6,000 characters or fewer.";
+  if (item.repo && !isGithubRepo(item.repo))
+    return "Use a public https://github.com/owner/repository URL.";
+  if (item.demoUrl && (!/^https:\/\/\S+$/.test(item.demoUrl) || !URL.canParse(item.demoUrl)))
+    return "Use a valid HTTPS live demo URL.";
+  if (item.parent && !item.change.trim()) return "Describe what inspired your changes.";
+  if (!item.topic && software(item)) {
+    if (item.reuse.trim().length < 20) return "Describe reuse in at least 20 characters.";
+    if (!item.license.trim()) return "Enter a license.";
+  }
+  const options = lines(item.tasks);
+  if (item.topic && item.status === "Poll" && new Set(options).size < 2)
+    return "Add two distinct poll options.";
+  if (options.some(line => line.length > 300)) return "Keep tasks and poll options to 300 characters or fewer.";
+  if (new Set(options).size < options.length)
+    return item.topic ? "Remove duplicate poll options." : "Remove duplicate tasks.";
+}
+
 export default function Editor({
   initial,
   sources,
@@ -7,6 +66,7 @@ export default function Editor({
   owner,
   saveDraft,
   remove,
+  maintainerEdit = false,
 }: {
   initial: Item;
   sources: Item[];
@@ -16,25 +76,33 @@ export default function Editor({
   saveDraft?: (b: Item) => Promise<boolean>;
   /** Supabase mode: permanently delete this post. */
   remove?: () => Promise<void>;
+  maintainerEdit?: boolean;
 }) {
-  const 
-    key = owner + location.pathname + location.search,
-    // Saved drafts and old posts may hold a status or category the editor no longer offers.
-    [b, set] = useState<Item>(() => normalizeDraft({
-      ...blank,
-      ...initial,
-      ...JSON.parse(localStorage.getItem(key) || "null"),
-    })),
+  const key = owner + location.pathname + location.search,
+    [b, set] = useState<Item>(() => restore(key, initial)),
+    opened = useRef(b),
+    [importing, setImporting] = useState(false),
     [preview,P]=useState(false),[busy,B]=useState(false),[progress,U]=useState(0),[saved,S]=useState(true),[msg,X]=useState('')
+  const pending = busy || importing || progress > 0;
 const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=typesFor(b),locked=kindLocked(b)
 
   useEffect(() => {
+    // Simply viewing an edit form must not shadow a subsequent server update.
+    if (opened.current === b) return;
     try {
       localStorage.setItem(key, JSON.stringify(b));S(true)
     } catch {
       S(false)
     }
   }, [b, key]);
+  function clearDraft() {
+    try {
+      // Don't erase newer edits made from another tab.
+      if (localStorage.getItem(key) === JSON.stringify(b)) localStorage.removeItem(key);
+    } catch {
+      // The server already saved this post.
+    }
+  }
   function field(
     k: keyof Item,
     label: string,
@@ -47,6 +115,7 @@ const sw=software(b),community=asCommunity(b.community)??'hardware',type=postTyp
     let props = {
       value: current || options?.[0] || "",
       required,
+      disabled: busy || (importing && k === "repo") || (maintainerEdit && (k === "license" || k === "permission")),
       onChange: (
         e: React.ChangeEvent<
           HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
@@ -87,17 +156,17 @@ const sw=software(b),community=asCommunity(b.community)??'hardware',type=postTyp
 
 return <form className="panel narrow editor" onSubmit={async e=>{
 e.preventDefault()
-if(busy)return
-if(!b.topic&&sw&&b.reuse.trim().length<20)return X("Describe reuse in at least 20 characters.")
-if(b.topic&&b.status==="Poll"&&new Set(b.tasks.split("\n").map(x=>x.trim()).filter(Boolean)).size<2)return X("Add two distinct poll options.")
+if(pending)return
+const item = submission(b), error = validation(item)
+if(error)return X(error)
 B(true);X('')
-try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your draft is saved on this device; fix the issue above and try again.')}finally{B(false)}
+try{if(await save(item))clearDraft();else X('Not published. Check the issue above and try again.')}finally{B(false)}
 }}>
 <h1>{b.id?'Edit post':b.extra?'Combine projects':b.parent?'Remake this build':'New post'}</h1>
 <p role="status">{initial.draft?'Private draft · only you can see it. ':''}{saved?'Changes saved on this device':'Draft storage full. Keep this page open.'}</p>
 <div className="fields">
-<label>Community<select disabled={locked} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
-<label>Post type<select value={type} onChange={e=>set({...b,...retype(b,e.target.value)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
+<label>Community<select disabled={locked||busy||importing} value={community} onChange={e=>set({...b,...switchCommunity(b,asCommunity(e.target.value)??'hardware')})}><option value="hardware">m/hardware</option><option value="software">m/software</option></select></label>
+<label>Post type<select disabled={busy||importing} value={type} onChange={e=>set({...b,...retype(b,e.target.value)})}>{types.map(t=><option key={t}>{t}</option>)}</select></label>
 </div>
       {sources.length > 1 && (
         <p>
@@ -114,6 +183,7 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
             </p>
             <input
               type="password"
+              aria-label="GitHub token"
               autoComplete="off"
               name="githubToken"
               placeholder="GitHub token"
@@ -122,14 +192,18 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
           <button
             className="btn"
             type="button"
+            disabled={pending}
             onClick={async (e) => {
               let input = e.currentTarget.form!.elements.namedItem(
                 "githubToken",
               ) as HTMLInputElement;
               let token = input.value;
               input.value = "";
+              setImporting(true);
+              X("");
               try {
                 let r = await fetch("/api", {
+                  signal: AbortSignal.timeout(22000),
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
@@ -139,18 +213,26 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
                   }),
                 });
                 let result = await r.json();
-                if (result.error) return X(result.error);
-                set({ ...b, ...result.project });
+                if (!r.ok || !result.project) return X(result.error || "Import failed. Document manually.");
+                set(current => {
+                  const updates = Object.entries(result.project).filter(([key]) =>
+                    current[key as keyof Item] === b[key as keyof Item] &&
+                    !(maintainerEdit && ["license", "permission"].includes(key))
+                  );
+                  return { ...current, ...Object.fromEntries(updates) };
+                });
                 X(
                   "Imported public metadata" +
                     (result.account ? " as " + result.account : ""),
                 );
               } catch {
                 X("Import failed. Document manually.");
+              } finally {
+                setImporting(false);
               }
             }}
           >
-            Import public repository
+            {importing ? "Importing…" : "Import public repository"}
           </button>
           {field("demoUrl", "Live demo (HTTPS)")}
         </section>
@@ -166,34 +248,44 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
           <input
             aria-label="Photos" type="file"
             multiple
+            disabled={pending}
             accept="image/jpeg,image/png,image/webp"
             onChange={async (e) => {
-              U(1);let photos = [...b.photos];
-              for (let file of Array.from(e.target.files || [])) {
-                if (file.size > 12000000 || photos.length >= 6)
-                  {U(0);return X("Maximum 12 MB per image and six images.")}
+              const files = Array.from(e.currentTarget.files || []);
+              e.currentTarget.value = "";
+              if (!files.length) return;
+              if (files.length + b.photos.length > 6 || files.some(file => file.size > 12000000))
+                return X("Maximum 12 MB per image and six images.");
+              X("");
+              U(1);
+              const photos = [...b.photos];
+              for (const [index, file] of files.entries()) {
+                let image: ImageBitmap | undefined;
                 try {
-                  let im = await createImageBitmap(file),
-                    canvas = document.createElement("canvas"),
-                    scale = Math.min(1, 1100 / Math.max(im.width, im.height));
-                  canvas.width = im.width * scale;
-                  canvas.height = im.height * scale;
-                  canvas
-                    .getContext("2d")!
-                    .drawImage(im, 0, 0, canvas.width, canvas.height);
-                  U(Math.round(100*(photos.length-b.photos.length+1)/(e.target.files?.length||1)));photos.push(canvas.toDataURL("image/jpeg", 0.78));
+                  image = await createImageBitmap(file);
+                  const canvas = document.createElement("canvas"),
+                    scale = Math.min(1, 1100 / Math.max(image.width, image.height));
+                  canvas.width = Math.max(1, Math.round(image.width * scale));
+                  canvas.height = Math.max(1, Math.round(image.height * scale));
+                  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+                  photos.push(canvas.toDataURL("image/jpeg", 0.78));
                 } catch {
                   X("Unreadable image");
+                } finally {
+                  image?.close();
+                  U(Math.round(100 * (index + 1) / files.length));
                 }
               }
-              set(old=>({...old,photos}));U(0)
+              set(old => ({ ...old, photos }));
+              U(0);
             }}
           />
           {b.photos.map((p, i) => (
             <div key={i}>
-{i>0&&<button type="button" onClick={()=>{let photos=[...b.photos];[photos[i-1],photos[i]]=[photos[i],photos[i-1]];set({...b,photos})}}>Move earlier</button>}
+{i>0&&<button disabled={pending} type="button" onClick={()=>{let photos=[...b.photos];[photos[i-1],photos[i]]=[photos[i],photos[i-1]];set({...b,photos})}}>Move earlier</button>}
 <img width="150" src={p} alt="Preview" />
               <button
+                disabled={pending}
                 type="button"
                 onClick={() =>
                   set({
@@ -205,6 +297,7 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
                 Make cover
               </button>
               <button
+                disabled={pending}
                 type="button"
                 onClick={() =>
                   set({ ...b, photos: b.photos.filter((_, j) => j !== i) })
@@ -214,7 +307,7 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
               </button>
             </div>
           ))}
-{progress>0&&<progress value={progress} max="100"/>}</details>
+{progress>0&&<progress aria-label="Processing images" value={progress} max="100"/>}</details>
 {!b.topic&&(sw?<>{field("reuse","Reusable work and resources saved (20+ characters)",undefined,true)}</>:<><h3>Device or materials</h3>          {field("source", "Source and condition", undefined, true)}
           {field("original", "Original purpose", undefined, true)}
           {field("use", "New purpose", undefined, true)}
@@ -289,10 +382,10 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
           {field("disposal", "Reason for disposal")}
           {field("devices", "Repurposed device count")}
 </details>}</>}
-{preview&&<section className="previewPanel">          <img width="100%" src={b.photos[0]} alt="" />
+{preview&&<section className="previewPanel">          {b.photos[0] && <img width="100%" src={b.photos[0]} alt="" />}
           <h2>{b.title}</h2>
           <p>{b.summary}</p>
-          {sw ? (
+          {b.topic ? (b.status === "Poll" && <p>{b.tasks}</p>) : sw ? (
             <>
               <p>
                 {b.stack} · {b.status} · {b.license}
@@ -305,7 +398,7 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
               {b.materials} · {b.source} · {b.original} → {b.use}
             </>
           )}
-<p>{b.steps}</p></section>}
+{!b.topic && <p>{b.steps}</p>}</section>}
           {b.extra && (
             <label>
               <input type="checkbox" required /> I have checked the source
@@ -320,4 +413,25 @@ try{if(await save(b))localStorage.removeItem(key);else X('Not published. Your dr
           )}
 {msg&&<p role="alert" className="formmsg">{msg}</p>}
 <p className="note">Credit the original creator and explain what you're reusing. Share only material you have permission to post. Be kind and specific; posts that misattribute work can be reported.</p>
-<div className="row"><button type="button" onClick={()=>history.back()}>Save & exit</button>{saveDraft&&(!initial.id||initial.draft)&&<button className="btn" type="button" disabled={busy||progress>0} onClick={async()=>{if(!b.title.trim()||!b.summary.trim())return X('Add a title and description to save a draft.');B(true);X('');try{if(await saveDraft(b))localStorage.removeItem(key)}finally{B(false)}}}>Save draft</button>}{remove&&initial.id&&<button className="btn danger" type="button" disabled={busy} onClick={async()=>{if(confirm('Delete this post permanently? Comments, votes and photos are removed. This cannot be undone.')){B(true);try{await remove()}finally{B(false)}}}}>Delete</button>}<button className="btn" type="button" aria-pressed={preview} onClick={()=>P(!preview)}>{preview?'Hide preview':'Preview'}</button><button disabled={busy||progress>0} className="primary">{busy?'Publishing…':'Publish'}</button></div></form>}
+<div className="row">
+  <button type="button" disabled={pending || !saved} onClick={() => {
+    if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1)
+      history.back();
+    else location.assign("/" + community);
+  }}>Save &amp; exit</button>
+  {saveDraft && (!initial.id || initial.draft) && <button className="btn" type="button" disabled={pending} onClick={async () => {
+    if (!b.title.trim() || !b.summary.trim()) return X("Add a title and description to save a draft.");
+    B(true); X("");
+    try {
+      if (await saveDraft(submission(b))) clearDraft();
+    } finally { B(false); }
+  }}>Save draft</button>}
+  {remove && initial.id && <button className="btn danger" type="button" disabled={pending} onClick={async () => {
+    if (confirm("Delete this post permanently? Comments, votes and photos are removed. This cannot be undone.")) {
+      B(true);
+      try { await remove(); } finally { B(false); }
+    }
+  }}>Delete</button>}
+  <button className="btn" type="button" aria-pressed={preview} onClick={() => P(!preview)}>{preview ? "Hide preview" : "Preview"}</button>
+  <button disabled={pending} className="primary">{busy ? "Publishing…" : "Publish"}</button>
+</div></form>}

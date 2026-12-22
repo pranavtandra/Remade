@@ -10,6 +10,7 @@ export async function identify(photo: unknown) {
   try {
     let response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
+      signal: AbortSignal.timeout(12000),
       headers: {
         Authorization: "Bearer " + process.env.OPENAI_API_KEY,
         "Content-Type": "application/json",
@@ -30,10 +31,10 @@ export async function identify(photo: unknown) {
         ],
       }),
     });
-    if (response.ok)
-      return Response.json({
-        names: (await response.json()).choices[0].message.content,
-      });
+    if (response.ok) {
+      const names = (await response.json()).choices[0].message.content;
+      if (typeof names === "string" && names.length <= 500) return Response.json({ names });
+    }
   } catch {}
   return Response.json({
     error: "Could not identify materials. Enter them manually.",

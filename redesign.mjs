@@ -2,12 +2,14 @@ import {chromium,firefox,webkit} from 'playwright'
 import {AxeBuilder} from '@axe-core/playwright'
 import assert from 'node:assert/strict'
 const baseURL=process.env.TEST_URL||'http://127.0.0.1:3018'
+assert.equal(new URL(baseURL).hostname,'127.0.0.1')
 let failures=[]
-for(let engine of [chromium,firefox,webkit]){
+await Promise.all([chromium,firefox,webkit].map(async engine=>{
 const browser=await engine.launch(engine===chromium?{executablePath:process.env.CHROME}:{})
 try{
 const ctx=await browser.newContext({baseURL})
-let name='qa'+Date.now()
+assert.equal((await (await ctx.request.post('/api',{data:{},maxRedirects:0})).json()).demo,true)
+let name=engine.name()+Date.now()
 let sign=await ctx.request.post('/api',{data:{action:'signup',email:name+'@example.com',name,password:'demo-test-only'}})
 assert.ok(sign.ok())
 let page=await ctx.newPage()
@@ -17,15 +19,16 @@ const goto=async(path)=>{await page.goto(path);await page.locator('.topbar .find
 const shots=process.env.SHOTS||'/tmp'
 const photo=async key=>{if(engine===chromium)await page.screenshot({path:shots+'/rem-'+key+'.png'})}
 let routes=['/','/software','/hardware','/build/s0','/build/1?comments=1','/new?community=software','/build/1/remake','/build/c0/lineage','/messages/liv?ref=s0','/search?q=Linux','/combine?parents=s0,h0','/notifications','/topics']
-for(let w of engine===chromium?[1440,320,375,390,430,768,1024,1920]:[390,1440]){
-await page.setViewportSize({width:w,height:900})
+for(let [w,height] of [[320,568],[375,812],[390,844],[430,932],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080],[2560,1440]]){
+console.log(engine.name(),w,height)
+await page.setViewportSize({width:w,height})
 for(let [i,path] of routes.entries()){
 await goto(path)
 if(i===7)await page.locator('.react-flow__node').first().waitFor()
 if(i===4)await page.locator('.replybox').waitFor()
 let width=await page.evaluate(()=>document.documentElement.scrollWidth)
 if(width>w+1)failures.push([engine.name(),w,path,width])
-if([390,1440].includes(w))await photo(w+'-'+i)
+if([390,1440].includes(w)||i===0)await photo(w+'-'+i)
 }
 }
 // Desktop shell: only the feed scrolls; navigation, search, toolbar and discovery stay put.
@@ -63,6 +66,7 @@ await page.reload();await page.locator('.post').first().waitFor()
 await page.waitForTimeout(400)
 await photo(scheme)
 let v=(await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations
+assert.equal(v.length,0,JSON.stringify(v.map(x=>x.id)))
 console.log(scheme,JSON.stringify(v.map(x=>[x.id,x.nodes[0].target,x.nodes[0].failureSummary])).slice(0,950))}
 await goto('/build/1')
 const vote=page.locator('.actions .vote')
@@ -76,6 +80,6 @@ assert.equal(await page.locator('.replybox textarea').inputValue(),'Persistent *
 await page.getByText('Post reply',{exact:true}).click()
 await page.locator('.reply strong').filter({hasText:'markdown'}).first().waitFor().catch(()=>page.locator('.reply strong').first().waitFor())
 console.log(engine.name(),'done')
-}finally{await browser.close()}}
+}finally{await browser.close()}}))
 console.log('Failures',failures)
 assert.equal(failures.length,0)
