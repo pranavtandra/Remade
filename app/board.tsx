@@ -43,21 +43,35 @@ function storedView():View{try{const v=localStorage.feedView||(localStorage.dens
 /** The element that scrolls the feed: the feed pane on desktop, the window on small screens. */
 const scroller=(el:HTMLElement|null)=>el&&getComputedStyle(el).overflowY!=='visible'?el:null
 
+/** How far the feed is scrolled past the top of its posts. "For you" loads late above them, so raw scroll positions drift. */
+const scrolledPast=(feed:HTMLElement|null)=>{const top=(el?:Element|null)=>el?.getBoundingClientRect().top??0;return top(scroller(feed))-top(feed?.querySelector('.posts'))}
+
 /** Remembers the feed position per URL and restores it after Back, or after a sign-in prompt sent the visitor away. */
 function useFeedPosition(feed:React.RefObject<HTMLDivElement|null>){
   useEffect(()=>{
     const here=()=>location.pathname+location.search,key=()=>'feed:'+here(),el=scroller(feed.current)
     const nav=(performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined)?.type
-    let returning=nav==='back_forward',y=0
+    let returning=nav==='back_forward',saved:string|undefined
     try {
       returning ||= sessionStorage.restoreFeed===here()
       if (returning) sessionStorage.removeItem('restoreFeed')
-      y=Number(sessionStorage[key()]||0)
+      saved=sessionStorage[key()]
     } catch { /* Browsing still works with storage disabled. */ }
-    if(returning){if(el)el.scrollTop=y;else scrollTo(0,y)}
+    const position=()=>scroller(feed.current)?.scrollTop??scrollY
+    const restore=()=>(el||window).scrollBy(0,Number(saved)-scrolledPast(feed.current))
+    let late:MutationObserver|undefined
+    if(returning){if(saved&&feed.current){
+      // Not every browser holds the posts still when "For you" appears. If nothing has moved by then, restore again.
+      // The browser's own restore would count as a move, so it's off until the visitor leaves.
+      history.scrollRestoration='manual'
+      restore();const at=position()
+      late=new MutationObserver(()=>{if(feed.current?.querySelector('.recommended')){late?.disconnect();if(position()===at)restore()}})
+      late.observe(feed.current,{childList:true})
+    }}
     else{const match=location.hash.match(/^#more-(\d+)$/);if(match){const post=feed.current?.querySelectorAll<HTMLElement>('.posts > *')[Number(match[1])];post?.scrollIntoView({block:'start'});post?.querySelector<HTMLElement>('.post-title a')?.focus({preventScroll:true})}}
-    const store=()=>{const s=scroller(feed.current);try{sessionStorage[key()]=String(s?s.scrollTop:scrollY)}catch{}}
-    window.addEventListener('pagehide',store);return()=>window.removeEventListener('pagehide',store)},[feed])}
+    // At the top there is nothing to restore, and "For you" should stay in view.
+    const store=()=>{history.scrollRestoration='auto';try{if(position()>0)sessionStorage[key()]=String(scrolledPast(feed.current));else sessionStorage.removeItem(key())}catch{}}
+    window.addEventListener('pagehide',store);return()=>{late?.disconnect();window.removeEventListener('pagehide',store)}},[feed])}
 
 export default function Board({d,a,reload}:{d:Data,a:Actions,reload:()=>Promise<unknown>}){
 const [view,V]=useState<View>(storedView),[filters,F]=useState(false),[discover,X]=useState(false),[loading,L]=useState(false)

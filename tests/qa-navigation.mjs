@@ -456,6 +456,116 @@ test("Photo recognition with mocked key, pending, failure and same-file retry", 
   );
   await photo.close();
 });
+// The home feed of a new visitor, whose "For you" box loads late, above the posts.
+async function suggestedFeed({ width, height, anchoring }) {
+  const tab = await session({ viewport: { width, height } });
+  // Some browsers don't hold the page still when content loads above it.
+  if (!anchoring)
+    await tab.addInitScript(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync("* { overflow-anchor: none }");
+      document.adoptedStyleSheets = [sheet];
+    });
+  const name = "back" + width + (anchoring ? "a" : "b") + Date.now();
+  await api(tab, {
+    action: "signup",
+    name,
+    email: name + "@example.com",
+    password: "demo-test-only",
+  });
+  const suggestion = tab.locator(".feed > .recommended article").nth(1);
+  const loaded = async () => {
+    await suggestion.waitFor();
+    await delay(300);
+  };
+  return {
+    tab,
+    suggestion,
+    loaded,
+    post: tab.locator(".feed .post").nth(4),
+    save: async () => {
+      for (const id of ["1", "s0"]) await api(tab, event("save", id));
+    },
+    scrolled: () =>
+      tab.evaluate(() =>
+        Math.max(document.querySelector(".feed").scrollTop, scrollY),
+      ),
+    async staysPut(target) {
+      const top = async () => (await target.boundingBox()).y;
+      await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      const before = await top();
+      for (let i = 1; i <= 3; i++) {
+        await go(tab, "/build/1");
+        await tab.goBack();
+        await loaded();
+        const moved = Math.abs((await top()) - before);
+        assert.ok(moved < 8, "moved " + moved + "px on Back " + i);
+      }
+    },
+  };
+}
+for (const [width, height, anchoring] of [
+  [1440, 900, true],
+  [390, 844, true],
+  [1440, 900, false],
+  [390, 844, false],
+]) {
+  const setup = `at ${width}, scroll anchoring ${anchoring}`;
+  test("Back keeps the feed in place under For you " + setup, async () => {
+    const feed = await suggestedFeed({ width, height, anchoring });
+    const { tab, suggestion } = feed;
+    // Leaving from the top before there are suggestions, so they first load after Back.
+    await go(tab, "/");
+    await go(tab, "/build/1");
+    await feed.save();
+    await tab.goBack();
+    await feed.loaded();
+    assert.ok((await suggestion.boundingBox()).y > 0, "suggestions hidden");
+    await feed.staysPut(suggestion);
+    await feed.staysPut(feed.post);
+    await tab.context().close();
+  });
+  test(
+    "Back keeps the feed in place while loading slowly " + setup,
+    async () => {
+      const feed = await suggestedFeed({ width, height, anchoring });
+      const { tab, suggestion } = feed;
+      // Suggestions arrive last, and a slow image makes the browser restore its own position after the feed's.
+      await tab.route("**/api", async (r) => {
+        if (r.request().postData()?.includes("recommend")) await delay(1500);
+        await r.continue();
+      });
+      await tab.route("**/slow.webp", async (r) => {
+        await delay(700);
+        await r.fulfill({ path: "public/0.webp" });
+      });
+      await tab.addInitScript(() => (new Image().src = "/slow.webp"));
+      await feed.save();
+      await go(tab, "/");
+      await feed.loaded();
+      await feed.staysPut(feed.post);
+      // On phones the browser also keeps the position on reload. On desktop the feed starts at the top.
+      if (width < 1024) {
+        await tab.reload();
+        await feed.loaded();
+        assert.ok((await feed.scrolled()) > 0, "reload loses the position");
+        await feed.post.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      }
+      // A visitor who scrolls to the top before the suggestions load is not pulled back.
+      await go(tab, "/build/1");
+      await tab.goBack();
+      await feed.post.waitFor();
+      await tab.evaluate(() => {
+        document.querySelector(".feed").scrollTo(0, 0);
+        scrollTo(0, 0);
+      });
+      assert.equal(await suggestion.count(), 0);
+      await feed.loaded();
+      assert.equal(await feed.scrolled(), 0, "visitor pulled back");
+      await tab.context().close();
+    },
+  );
+}
 test("Scroll depth after a project and Back, failed pagination, retry, and expired session", async () => {
   const tab = await session();
   const name = "expire" + Date.now();
