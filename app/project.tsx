@@ -1,3 +1,4 @@
+import {Recommendations} from "./recommendations"
 import {useEffect,useState,type ReactNode} from 'react'
 import dynamic from 'next/dynamic'
 import {ArrowLeft,Combine,GitFork,MessageSquare,Share2,Send,Mail} from 'lucide-react'
@@ -6,7 +7,7 @@ import {Author,More,Reaction,share as shareLink,type Actions} from './social'
 import {Labels,Remakes} from './board'
 import {elapsed,formatCount} from './board-data'
 import {Badge,BeforeAfter,Preview,Adoption} from './community'
-import {type Data,type Item,type Ranked,allowed,software,split,lines,link,messageHref,lineage,rankMatches,tally,countOf} from './model'
+import {type Data,type Item,allowed,software,split,lines,link,messageHref,lineage,tally,countOf} from './model'
 const Discussion=dynamic(()=>import('./discussion'),{ssr:false,loading:()=><div className="skeleton line"/>})
 const Tree=dynamic(()=>import('./tree'),{ssr:false,loading:()=><div className="skeleton graph"/>})
 
@@ -20,23 +21,9 @@ export function Facts({x}:{x:Item}){
   return <dl className="facts">{software(x)?<><Fact k="Status" v={x.status}/><Fact k="License" v={x.license}/><Fact k="Stack" v={x.stack}/><Fact k="Requirements" v={x.requirements}/><Fact k="Completion" v={x.completion&&x.completion+'% · creator estimate'}/><Fact k="Difficulty" v={x.level}/></>
   :<><Fact k="Status" v={x.status}/><Fact k="Reuse" v={x.license}/><Fact k="Materials" v={x.materials}/><Fact k="From" v={x.original&&x.use?x.original+' → '+x.use:x.original}/><Fact k="Difficulty" v={x.level}/><Fact k="Time" v={x.hours&&x.hours+' h'}/><Fact k="Extra cost" v={x.cost&&'$'+x.cost}/><Fact k="Recovered" v={x.kg?x.kg+' kg · '+x.basis:'Weight not reported'}/></>}</dl>}
 
-/** Compact recommendation: who, what is shared, and what to do next. Scores stay secondary. */
-export function MatchCard({x,match:{y,m},a}:{x:Item,match:Ranked,a:Actions}){
-  const cross=x.community!==y.community
-  return <article className="match"><a className="matchthumb" href={link(y)} tabIndex={-1} aria-hidden="true"><Thumbnail x={y}/></a><div>
-  <a className="matchtitle" href={link(y)}>{y.title}</a>
-  <div className="credit"><Author user={y.user}/>{cross&&<span className={'community '+y.community}>m/{y.community}</span>}</div>
-  {m.hard?<p className="note">Conflicting requirements · {m.missing.join(', ')||'check device limits'}</p>:<>
-  {m.shared.length>0&&<p className="why">Shared · {m.shared.slice(0,4).join(', ')}</p>}
-  {y.notes&&<p className="why">Worked on · {y.notes.length>80?y.notes.slice(0,78)+'…':y.notes}</p>}</>}
-  <small>{m.value}% similarity · {cross?'suggested, unverified':'shared project signals'}</small>
-  <div className="matchactions"><a href={'/compare/'+x.id+'?q='+y.id}>Compare</a>{y.user!==a.me&&<a href={a.auth(messageHref(y.user,x.id))}><Mail/>Message</a>}{y.user!==a.me&&<a title={'Propose collaboration to @'+y.user} href={a.auth(messageHref(y.user,x.id,true))}>Collaborate</a>}{cross&&allowed(x)&&allowed(y)&&!m.hard&&<a href={'/combine?parents='+x.id+','+y.id}>Combine</a>}</div></div></article>}
-
-export function Matches({x,builds,a,limit=3}:{x:Item,builds:Item[],a:Actions,limit?:number}){
-  const groups=[['Across communities',rankMatches(x,builds,true,limit)],['Similar projects',rankMatches(x,builds,false,limit)]] as const
-  return <section id="matches" className="side"><h2>Other makers working on something similar</h2>
-  {groups.map(([title,list])=><div key={title}><h3>{title}</h3>{list.length?list.map(r=><MatchCard key={r.y.id} x={x} match={r} a={a}/>):<p className="note">{x.user===a.me?'Add more project details to improve your matches.':'No close matches yet.'}</p>}</div>)}
-  <details><summary>How matching works</summary><p className="note">Cross-community scores compare purpose (30%), listed requirements (25%), description similarity (20%), complementary technology (15%) and collaboration signals (10%). Explicit OS-only conflicts or insufficient reported RAM exclude a suggestion. A score never verifies compatibility.</p></details></section>}
+export function Matches({x,a}:{x:Item,a:Actions}){
+  return <Recommendations project={x} actions={a}/>
+}
 
 export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,request:(p?:object)=>Promise<Data|undefined>,mode:string}){
   const {items,events,me}=d,builds=items.filter(x=>!x.topic),id=b.id,sw=software(b),url=link(b)
@@ -108,5 +95,5 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
     {!sources.length&&!remakes.length&&<p className="note">Be the first to take this project further.</p>}
     <div className="row"><a className="btn" href="#lineage" onClick={()=>L(true)}>View full lineage</a>{remakes.length>4&&<a href={url+'/lineage'}>All {remakes.length} remakes</a>}</div></section>}
   {!b.topic&&<section className="side"><h2>Project details</h2><Facts x={b}/></section>}
-  {!b.topic&&<Matches x={b} builds={builds} a={a} limit={2}/>}
+  {!b.topic&&<Matches x={b} a={a}/>}
   </aside></div>}

@@ -1,5 +1,5 @@
 import {boardData,lookup} from "../board-data"
-import { analyze } from "../analysis";
+import { recommendations } from "../../lib/server/recommend";
 import { repository } from "../github";
 import { lines, isGithubRepo, parents, allowed, software, threadKey, conversationRef, isNoticeType, type NoticeType } from "../model";
 import { identify } from "../identify";
@@ -62,25 +62,18 @@ export async function POST(req: Request) {
     return fail(e instanceof Error ? e.message : "Sign in failed");
   }
   let { me, d, save } = state;
+  if (p.recommend !== undefined) {
+    const mine=d.events.filter(e=>me&&e.user===me)
+    const hidden=new Set(mine.filter(e=>["block","quiet"].includes(e.kind)).map(e=>e.target))
+    const muted=new Set(mine.filter(e=>e.kind==="mute").map(e=>e.target))
+    return recommendations(p.recommend,d.items.filter(x=>!hidden.has(x.user)&&(!muted.has(x.community)||x.id===p.recommend)),{
+      me,saved:mine.filter(e=>["save","vote"].includes(e.kind)).map(e=>e.target),
+      inventory:mine.filter(e=>e.kind==="inventory"&&remaining(+e.ref,mine.filter(u=>u.kind==="use"&&u.target===e.target))>0).map(e=>e.body)
+    })
+  }
   if (a && !["login", "signup", "logout"].includes(a)) {
     if (!me) return fail("Please sign in.");
-    if (a === "analyze") {
-      let x = d.items.find(
-        (i) => i.user === me && i.id === p.target && !i.topic,
-      );
-      if (!x || !process.env.OPENAI_API_KEY)
-        return fail("Analysis unavailable.");
-      let result = await analyze(x);
-      if (!result.vector && !Object.keys(result.analysis || {}).length)
-        return fail("Analysis unavailable. Keyword matching remains active.");
-      const fresh = (await import("../local")).local(c, token, {});
-      let latest = fresh.d.items.find((i) => i.id === x.id);
-      if (!latest || JSON.stringify(latest) !== JSON.stringify(x))
-        return fail("Project changed. Retry analysis.");
-      Object.assign(latest, result);
-      if (!(await fresh.save(fresh.d))) return fail("Please retry analysis.");
-      return Response.json({ ok: true });
-    }
+    if (a === "analyze") return fail("Analysis unavailable.");
     if (a === "github") return repository(p.url, p.token);
     if (a === "identify") return identify(p.photo);
     let id = randomUUID(),

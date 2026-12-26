@@ -417,3 +417,28 @@ test("OAuth exchange, email confirmations, password recovery and expired returns
   assert.equal(verified.length,6);
   await check("type=email&token_hash=expired","/login?error=expired");
 });
+
+test("recommendations recheck published visibility, refresh edits and omit long fields", async t => {
+  let version = 1, visible = true, reads = 0;
+  const calls = scenario(t, ({table,params}) => {
+    if (table !== "projects") return;
+    if (params.has("id")) reads++;
+    return visible ? [{
+      id:peerId, owner_id:peerId, owner:{username:"peer"}, updated_at:String(version),
+      title: version===1 ? "Raspberry Pi automated gardening" : "Piano tuner",
+      community:"hardware",kind:"project",visibility:"published",readme:""
+    }] : [];
+  });
+  const query = async () => (await post({recommend:{title:"Arduino irrigation"}})).json();
+  const first = await query();
+  assert.equal(first[0].id,peerId);
+  assert.ok(!("readme" in first[0]));
+  assert.deepEqual(await query(),first);
+  assert.equal(reads,1);
+  version++;
+  assert.deepEqual(await query(),[]);
+  assert.equal(reads,2);
+  visible=false;
+  assert.deepEqual(await (await post({recommend:{title:"Piano tuner"}})).json(),[]);
+  assert.ok(calls.filter(r=>r.table==="projects").every(r=>r.params.get("visibility")==="eq.published" && r.params.get("kind")==="eq.project"));
+});

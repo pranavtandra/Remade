@@ -1,3 +1,4 @@
+import {Recommendations} from "./recommendations"
 import {useState,useEffect,useRef,useId,type ReactNode} from 'react'
 import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
 import {Thumbnail} from './art'
@@ -87,6 +88,7 @@ return <div className="split board">
 <div className="row"><button className={a.has('join',c)?'btn':'primary'} onClick={()=>a.act('join',c)}>{a.has('join',c)?'Joined':'Join'}</button><button className="btn" onClick={()=>a.act('mute',c)}>{a.has('mute',c)?'Unmute':'Mute'}</button></div></div>}
 {(q||page==='explore'||page==='search')&&<div className="feed-head"><div><h1>{q?'Results for “'+q+'”':'Explore projects'}</h1>{board.makers.length>0&&<div className="makers">{board.makers.map(u=><Author key={u} user={u}/>)}</div>}</div></div>}
 {chips.length>0&&<div className="chips">{chips.map(([k,v])=><a key={k} href={href(k,'')} aria-label={'Remove filter '+k+' '+v}>{k}: {v} ×</a>)}<a href={location.pathname}>Reset</a></div>}
+{!page&&!q&&d.me&&<Recommendations actions={a}/>}
 <div className={'posts '+view}>{d.items.map(x=><Post x={x} key={x.id} a={a} items={index} {...board.metrics[x.id]}/>)}</div>
 {!d.items.length&&<Empty><p>No projects match this view.</p><p><a href={location.pathname}>Clear filters</a> · <a href={a.auth('/workshop/create'+(c?'?community='+c:''))}>Ask the community</a></p></Empty>}
 {hasMore&&<button ref={more} className="load" onClick={()=>void loadMore()} disabled={loading}>{loading?'Loading…':'Load more'}</button>}

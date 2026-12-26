@@ -1,3 +1,4 @@
+import { recommendFor } from "./recommend";
 /**
  * /api in Supabase mode. Identity comes only from the verified session (getClaims), never from the body.
  */
@@ -37,6 +38,7 @@ export async function handleSupabase(p: Record<string, unknown>) {
   if (typeof p.expectedViewer === "string" && p.expectedViewer !== (viewer?.id || ""))
     return error("Account changed. Reload before continuing.", 409);
   const ctx: Ctx = { sb, viewer };
+  if (p.recommend !== undefined) return recommendFor(ctx,p.recommend);
   const action = p.action;
 
   if (action === "logout") {

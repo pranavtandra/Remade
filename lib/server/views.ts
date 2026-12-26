@@ -255,31 +255,23 @@ async function project(view: View, id: string, compareWith?: string) {
   const item = view.items.get(id)!;
   const sb = view.sb;
 
-  const [family, candidates, comments, history, interests, polls, apps, analysis] = await checkedAll([
+  const [family, comments, history, interests, polls, apps, analysis] = await checkedAll([
     b.kind === "project" ? sb.rpc("project_family", { p_root: id }) : Promise.resolve({ data: [] }),
-    b.kind === "project" ? sb.rpc("match_candidates", { p_project: id, p_limit: 60 }) : Promise.resolve({ data: [] }),
     sb.from("comments").select("id,parent_id,body,vote_count,created_at,edited_at,deleted_at,author:profiles!comments_author_id_fkey(username)")
       .eq("project_id", id).order("created_at").limit(1000),
     sb.from("project_history").select("id,body,kind,created_at,actor:profiles!project_history_actor_id_fkey(username)").eq("project_id", id).order("created_at", { ascending: false }).limit(100),
     sb.from("task_interests").select("task,created_at,user:profiles!task_interests_user_id_fkey(username)").eq("project_id", id).limit(500),
     sb.from("poll_votes").select("option,created_at,user:profiles!poll_votes_user_id_fkey(username)").eq("project_id", id).limit(5000),
     view.ctx.viewer ? sb.from("adoption_requests").select("id,body,status,created_at,applicant:profiles!adoption_requests_applicant_id_fkey(username)").eq("project_id", id).order("created_at") : Promise.resolve({ data: [] }),
-    sb.from("project_analysis").select("analysis,embedding").eq("project_id", id).maybeSingle(),
+    sb.from("project_analysis").select("analysis").eq("project_id", id).maybeSingle(),
   ]);
   const familyIds = ((family.data || []) as { id: string }[]).map((r) => r.id);
-  const candidateIds = ((candidates.data || []) as { id: string }[]).map((r) => r.id);
+
   // load() skips existing ids, so fetch full fields before overlapping lineage cards.
-  await view.load([...candidateIds, ...(compareWith ? [compareWith] : [])], FULL_SELECT);
-  await view.load(familyIds);
+  await view.load([...(compareWith ? [compareWith] : []), ...familyIds.slice(0,60)], FULL_SELECT);
+  await view.load(familyIds.slice(60));
   if (item.credit) await view.load([item.credit]);
 
-  // Embeddings for the project and its candidates refine matching when both sides have one.
-  const withVectors = [id, ...candidateIds].filter((k) => view.items.has(k));
-  const { data: vectors } = await sb.from("project_analysis").select("project_id,embedding").in("project_id", withVectors.slice(0, 100)).not("embedding", "is", null).throwOnError();
-  for (const v of (vectors || []) as { project_id: string; embedding: number[] }[]) {
-    const x = view.items.get(v.project_id);
-    if (x) x.vector = v.embedding;
-  }
   const a = analysis.data as { analysis: Record<string, string> } | null;
   if (a) {
     // The database permits arbitrary JSON objects. React renders only text here.

@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { analyze } from "../../app/analysis";
+
 import { blank, isGithubRepo, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
 import { supabaseUrl } from "../supabase/env";
 import { bestEffort } from "../errors";
@@ -411,18 +411,7 @@ export async function mutate(ctx: Ctx, p: Record<string, unknown>): Promise<stri
       if (!isUuid(p.target)) fail("Unknown software project.");
       check(await sb.rpc("resume_adoption", { p_project: p.target }), "Only the adopted maintainer can resume.");
       return;
-    case "analyze": {
-      if (!isUuid(p.target) || !process.env.OPENAI_API_KEY) fail("Analysis unavailable.");
-      const { data } = await sb.from("projects").select("*").eq("id", p.target).eq("owner_id", ctx.viewer!.id).eq("kind", "project").maybeSingle().throwOnError();
-      if (!data) fail("Analysis unavailable.");
-      const r = data as Record<string, string>;
-      const result = await analyze({ ...blank, ...r, original: r.original_purpose, use: r.new_purpose } as unknown as Item);
-      if (!result.vector && !Object.keys(result.analysis || {}).length) fail("Analysis unavailable. Keyword matching remains active.");
-      const fields = { analysis: result.analysis || {}, embedding: result.vector || null, model: process.env.OPENAI_EMBEDDING_MODEL || process.env.OPENAI_MODEL || "" };
-      const { data: updated } = check(await sb.from("project_analysis").update({ ...fields, updated_at: new Date().toISOString() }).eq("project_id", p.target).select("project_id"));
-      if (!updated?.length) check(await sb.from("project_analysis").insert({ project_id: p.target, ...fields }));
-      return;
-    }
+    case "analyze": return fail("Analysis unavailable.");
     case "event":
       await event(ctx, p);
       return;

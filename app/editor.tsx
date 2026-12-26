@@ -1,3 +1,4 @@
+import {Recommendations} from "./recommendations"
 import { useState, useEffect, useRef } from "react";
 import { software, blank, asCommunity, switchCommunity, normalizeDraft, retype, typesFor, kindLocked, postType, topicCategories, projectStatuses, lines, isGithubRepo, type Item } from "./model";
 
@@ -239,6 +240,7 @@ try{if(await save(item))clearDraft();else X('Not published. Check the issue abov
 </details>}
           {field("title", "Title", undefined, true)}
           {field("summary", "Description", undefined, true)}
+          {!b.topic&&(!b.id||b.draft)&&<Recommendations draft={b}/> }
 {field(sw?'stack':'materials',sw?'Tags and technologies, comma separated':b.topic?'Tags, comma separated':'Recovered materials, separated by commas',undefined,!sw&&!b.topic)}
 {b.status==='Poll'&&field('tasks','Options, one per line',undefined,true)}
 {b.parent&&field('change','What inspired your changes?',undefined,true)}

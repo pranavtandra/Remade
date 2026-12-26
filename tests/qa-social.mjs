@@ -107,17 +107,16 @@ test("Follow, counts, profile tabs, collection privacy and unfollow", async () =
   await go(b, "/profile/" + alice);
   await toggle(b, "button.follow", true);
   await b.getByText(/1 followers?/).waitFor();
-  for (const name of [
-    "Software",
-    "Hardware",
-    "Discussions",
-    "Remakes",
-    "Collaborations",
-    "Impact",
-    "Overview",
-    "Collections",
-  ])
-    await button(b.locator("#main .tabs"), name).click();
+  const nav = b.getByRole("navigation", {name:"Profile", exact:true});
+  await button(nav,"Projects").click();
+  for (const name of ["Software","Hardware"])
+    await button(b.getByRole("group",{name:"Project type"}),name).click();
+  for (const name of ["Discussions","Remakes","Overview"])
+    await button(nav,name).click();
+  for (const name of ["Collaborations","Impact","Collections"]) {
+    await nav.getByRole("button",{name:/^More/}).click();
+    await b.getByRole("menuitemradio",{name,exact:true}).click();
+  }
   await b.getByText("Private collection").waitFor();
   await toggle(b, "button.follow", false);
   await b.getByText(/0 followers?/).waitFor();
@@ -640,7 +639,7 @@ test("Mocked private draft, edit, cancelled delete, publish and confirmed delete
   p.once("dialog", (d) => d.accept());
   await p.getByRole("menuitem", { name: "Delete" }).click();
   await p.waitForURL("**/profile/" + bob);
-  await p.locator(".blank").waitFor();
+  await p.getByRole("heading", {name:"No projects yet"}).waitFor();
   assert.deepEqual(writes, ["draft", "publish", "delete"]);
   assert.deepEqual(pageErrors, []);
   await p.close();

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --experimental-strip-types --test tests.mjs && npm run test:backend",
+    "test": "node --experimental-strip-types --test tests.mjs tests/matching.test.mjs && npm run test:backend",
     "test:backend": "node --experimental-transform-types --experimental-test-module-mocks --test tests/backend.test.mjs tests/errors.test.mjs",
     "dev": "next dev",
     "build": "next build",

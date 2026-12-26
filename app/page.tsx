@@ -379,28 +379,6 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
             let result = await request({ action: "publish", item });
             if (result) {
               let x = result.items[0];
-              if (
-                data?.vision &&
-                !item.topic &&
-                confirm(
-                  "Analyze public project fields with OpenAI? Repository code, README and photos are excluded.",
-                )
-              ) {
-                try {
-                  let result = await fetch("/api", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "analyze", target: x.id, expectedViewer: account }),
-                    signal: AbortSignal.timeout(20000),
-                  });
-                  if (!result.ok)
-                    alert(
-                      "AI unavailable. Deterministic matching remains active.",
-                    );
-                } catch {
-                  alert("Using keyword matching.");
-                }
-              }
               go(x.topic || item.id ? url(x) : "/matches/" + x.id);
             }
             return !!result;
@@ -415,7 +393,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
       return (
         <>
           <section className="panel published"><p className="note">Build published</p><h1><a href={url(b)}>{b.title} →</a></h1><p>Here are builds and makers related to yours. Message them, compare notes or propose a collaboration.</p></section>
-          <Matches x={b} builds={builds} a={a} limit={6}/>
+          <Matches x={b} a={a}/>
         </>
       );
     if (page === "compare" && b && !b.topic) {

@@ -446,4 +446,19 @@ test("Add, remove and restore source, create cross-community combined draft", as
   assert.equal(combined.cross, "Yes");
 });
 
+test("Draft suggestions can be inspected and dismissed without changing the draft",async()=>{
+  await creator.goto("/create/hardware?test=suggestions");
+  const title="Discarded Android Phone Camera";
+  await field(creator,"Title").fill(title);
+  const box=creator.locator(".editor .suggestions");
+  const link=box.locator(".matchtitle").first();
+  await link.waitFor();
+  const [preview]=await Promise.all([creator.waitForEvent("popup"),link.click()]);
+  await preview.locator("article.detail").waitFor();
+  await preview.close();
+  await btn(box,"Dismiss").click();
+  assert.equal(await field(creator,"Title").inputValue(),title);
+  assert.equal(await box.count(),0);
+});
+
 test("No uncaught browser errors", () => assert.deepEqual(errors, []));
