@@ -501,6 +501,20 @@ test("Scroll depth after a project and Back, failed pagination, retry, and expir
   await tab.close();
 });
 
+test("The project sidebar never covers the project", async () => {
+  const page = await session();
+  for (const width of [767, 768, 1024, 1199, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await go(page, "/build/1");
+    const project = await page.locator(".project .pane-inner").boundingBox();
+    const side = await page.locator(".project .side-rail").boundingBox();
+    const below = side.y >= project.y + project.height - 1;
+    const beside = side.x >= project.x + project.width - 1;
+    assert.ok(width < 1200 ? below : beside, width + "px");
+  }
+  await page.close();
+});
+
 test("320px boundary text and 200% reflow in a 1280×720 desktop viewport", async () => {
   const long = await session({ viewport: { width: 320, height: 568 } });
   await long.route("**/api", async (r) => {

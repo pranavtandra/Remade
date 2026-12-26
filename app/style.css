@@ -810,7 +810,7 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
   .split.board { grid-template-columns: minmax(0, 1fr); }
   .split.board > .discovery { display: none; }
   .discover-toggle { display: inline-flex !important; }
-  .split.project { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .split.project { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; /* or the rows shrink and overlap */ overflow-y: auto; }
   .split.project > .pane { overflow: visible; }
   .split.project > .side-rail { border-left: 0; border-top: 1px solid var(--border); overflow: visible; padding: 20px 28px 40px calc(var(--gutter) + 6px); max-width: 860px; }
   .inbox { grid-template-columns: 280px minmax(0, 1fr); }
