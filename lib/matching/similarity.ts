@@ -7,8 +7,8 @@ export function jaccard(a: Terms, b: Terms) {
   const n = shared(a, b).length;
   return n / Math.max(1, a.size + b.size - n);
 }
-// Only plain words this long are checked for typos.
-const spellable = (t: string) => /^[a-z]{6,}$/.test(t);
+// Only plain words are checked for typos. Longer ones are rare, and slow to compare.
+const spellable = (t: string) => /^[a-z]{6,24}$/.test(t);
 /** Whether two different words are one typo apart: a letter added, dropped, replaced or swapped with the next. */
 function near(a: string, b: string) {
   const size = Math.min(a.length, b.length);
@@ -35,6 +35,7 @@ export const lexical: SimilarityProvider = {
       right = 0,
       overlap = 0,
       total = 0;
+    // The limit comes before the spelling filter: it decides which words count, so moving it changes scores.
     const unmatched = [...b]
       .filter((t) => !a.has(t) && !t.includes(" "))
       .slice(0, 40)
