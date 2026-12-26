@@ -17,6 +17,8 @@ export const EMAIL_DOMAIN = "demo.remade.invalid";
 export const isDemoId = (id) => typeof id === "string" && id.startsWith(PREFIX);
 
 const hash = (...key) => createHash("sha256").update(key.join("\u0000")).digest("hex");
+/** Identifies what is written in demo/content, so other changes to the app do not count as an edit. */
+export const contentHash = () => hash(JSON.stringify({ people, VOTERS, follows, hardware, software, threads, accepted }));
 /** A stable, valid UUID (version 8) for a key such as ("post", "nas"). */
 export function demoId(...key) {
   const h = hash(...key);

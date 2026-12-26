@@ -59,7 +59,11 @@ const commands = {
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.kill(signal));
     server.on("exit", (code) => process.exit(code ?? 0));
   },
-  "supabase:seed": () => supabase(async (query, ref) => report("Seeded", ref, await seedSupabase(query, { ref, appRefs: appProject() }))),
+  "supabase:seed": () => supabase(async (query, ref) => {
+    const result = await seedSupabase(query, { ref, appRefs: appProject() });
+    if (result.joined) console.log(`Moved the dates in ${ref}. ${result.joined} account(s) have joined, so the content is locked.`);
+    else report("Seeded", ref, result);
+  }),
   "supabase:clean": () => supabase(async (query, ref) => report("Removed from", ref, await cleanSupabase(query))),
 };
 

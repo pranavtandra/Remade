@@ -37,17 +37,19 @@ The script refuses to run when:
 - `NODE_ENV` is `production` or it is running on Vercel
 - `--project` does not match the connection string (`local` for a local Supabase stack)
 - the project already has accounts, or is the one the app is configured to use, unless this script seeded it before
-- a demo username is already taken
+- someone has joined and the content has changed since it was seeded
 
-Each run is one transaction, so a failure changes nothing.
+Each run is one transaction, so a failure changes nothing. Sign-ups, and probably sign-ins, wait for the few seconds it takes. If the database is busy for more than five seconds, the run gives up.
 
 ## How it works
 
 - `content/` is the writing. `dataset.mjs` turns it into records. `local.mjs` and `supabase.mjs` store them.
-- Every id is derived from its content key and starts with `dec0de00-`. Seeding twice updates the same rows; cleanup deletes only those ids.
+- Every id is derived from its content key and starts with `dec0de00-`. Cleanup finds demo data by it.
+- Until a real person has an account in the hosted demo, each seed clears the demo data and starts over, so edit `content/` freely.
+- Once someone has joined, the content is locked. Seeding then only moves the demo dates forward. Members' own dates stay, so an old comment can end up dated before the post it is on. If `content/` has changed, it refuses and changes nothing. To show new content, seed a new project. Your own account counts as a member.
 - Votes are ordinary one-per-account votes. 470 accounts named `demo-voter-001` onwards exist for this and say so in their bio.
 - Hosted demo accounts have no password and an undeliverable `demo.remade.invalid` address. All their notifications are muted, so no notices or email are produced. Policies, grants and triggers are unchanged.
-- Cleanup also removes what is attached to a demo post, such as a visitor's comment or vote on it. A visitor's own remake stays and loses the link to its source.
+- Cleanup also removes what is attached to a demo post, such as a visitor's comment or vote on it. Private messages between visitors stay and lose the link to a demo post. A visitor's own remake stays and loses the link to its source.
 - Pictures (`public/101.webp` to `131.webp`, `public/avatars/`) were drawn for this demo. Three posts reuse AI-generated pictures already in the repository.
 
 Check it with `npm run test:demo`.
@@ -58,4 +60,3 @@ Not implemented here because the profile and navigation UI is being redesigned s
 
 1. **Visible demo label.** `data.demo` is true in local demo mode, but the interface only mentions it inside a menu. Show "Demo · fictional data" permanently in the shell. A hosted demo runs in Supabase mode, where `demo` is not set, so it also needs a public flag, for example `NEXT_PUBLIC_DEMO_ENVIRONMENT=true`. Do this before sharing a hosted demo.
 2. **Avatars.** `data.profiles[username].avatar` holds `/avatars/<username>.webp`, but `trustedAvatar()` in `lib/supabase/env.ts` accepts remote URLs only, so letters are shown. Accepting `/^\/avatars\/[\w.-]+\.webp$/` as well is enough locally. Hosted profiles have no avatar because the database allows only `https://` URLs; the interface could fall back to the bundled file.
-3. **Two outdated browser tests.** Since the profile redesign (`dc61221`), `npm run test:qa` stops in `tests/qa-social.mjs`: line 120 expects the old `#main .tabs` "Software" tab, and line 643 expects the old `.blank` empty state. They fail without the demo content too.

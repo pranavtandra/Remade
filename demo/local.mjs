@@ -82,6 +82,8 @@ export function cleanLocal(file = DEFAULT_FILE) {
       gone.has(e.id) || names.has(e.user) || gone.has(e.target) || names.has(e.target) ||
       gone.has(String(e.target).slice(0, 36)) || (e.kind === "accepted" && gone.has(e.body)) ||
       [...String(e.ref).matchAll(/[0-9a-f-]{36}/g)].some(([id]) => gone.has(id));
+    // A private message belongs to the people in it: it only loses its link to a demo post.
+    for (const e of state.events) if (e.kind === "message" && gone.has(e.ref)) e.ref = "";
     state.events = state.events.filter((e) => !attached(e));
     state.users = state.users.filter((u) => !names.has(u));
     for (const name of names) delete state.profiles?.[name];

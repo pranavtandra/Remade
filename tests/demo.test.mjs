@@ -7,7 +7,10 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { dataset, isDemoId, EMAIL_DOMAIN } from "../demo/dataset.mjs";
+import { dataset, demoId, isDemoId, EMAIL_DOMAIN } from "../demo/dataset.mjs";
+import { comments as threads } from "../demo/content/comments.mjs";
+import { hardware } from "../demo/content/hardware.mjs";
+import { software } from "../demo/content/software.mjs";
 import { cleanLocal, seedLocal } from "../demo/local.mjs";
 import { checkTarget, cleanSupabase, projectOf, seedSupabase } from "../demo/supabase.mjs";
 import { blank, parents, rankMatches } from "../app/model.ts";
@@ -82,10 +85,12 @@ test("local: seeding twice adds nothing, cleaning leaves a member's own data", (
   const db = new DatabaseSync(file);
   db.prepare("insert into accounts values('visitor','v@example.com','x')").run();
   const e = (id, kind, target, more = {}) => ({ id, user: "visitor", target, kind, body: "", ref: "", date: NOW, ...more });
-  second.users.push("visitor");
+  second.users.push("visitor", "friend");
   second.items.push({ ...blank, id: "own", user: "visitor", title: "Mine" }, { ...blank, id: "remix", user: "visitor", title: "Remix", parent: post("nas").id, extra: "own" });
   second.events.push(e("e1", "vote", post("nas").id), e("e2", "comment", post("nas").id), e("e3", "comment", "own"), e("e4", "save", "own"),
-    { ...e("e5", "vote", "e2"), user: "someone" }, { ...e("e6", "vote", "own"), user: "someone" });
+    { ...e("e5", "vote", "e2"), user: "someone" }, { ...e("e6", "vote", "own"), user: "someone" },
+    e("m1", "message", "friend", { body: "Look at this", ref: post("nas").id }), e("m2", "message", "friend", { body: "And mine", ref: "own" }),
+    e("m3", "message", "nettle", { body: "Hi" }));
   db.prepare("update state set data=?").run(JSON.stringify(second));
   db.close();
 
@@ -94,8 +99,10 @@ test("local: seeding twice adds nothing, cleaning leaves a member's own data", (
   assert.equal(cleanLocal(file).posts, 40);
   const left = read(file);
   assert.deepEqual(left.items.map((x) => [x.id, x.parent, x.extra]).sort(), [["own", "", ""], ["remix", "own", ""]]);
-  assert.deepEqual(left.events.map((x) => x.id).sort(), ["e3", "e4", "e6"]);
-  assert.deepEqual(left.users, ["visitor"]);
+  assert.deepEqual(left.events.map((x) => x.id).sort(), ["e3", "e4", "e6", "m1", "m2"]);
+  assert.deepEqual(left.events.filter((x) => x.kind === "message").map((x) => [x.id, x.body, x.ref]).sort(),
+    [["m1", "Look at this", ""], ["m2", "And mine", "own"]], "a private message only loses its link to a demo post");
+  assert.deepEqual(left.users, ["visitor", "friend"]);
   assert.deepEqual(left.profiles, {});
   assert.equal(cleanLocal(file).posts, 0);
 
@@ -112,7 +119,7 @@ async function database() {
   for (const f of readdirSync("supabase/migrations").filter((f) => f >= "003").sort()) await db.exec(readFileSync("supabase/migrations/" + f, "utf8"));
   return { db, query: async (sql, params) => (await db.query(sql, params)).rows };
 }
-const tables = ["auth.users", "public.profiles", "public.projects", "public.project_images", "public.project_relationships", "public.comments", "public.project_votes", "public.comment_votes", "public.follows", "public.community_memberships", "public.task_interests", "public.notifications", "public.project_history"];
+const tables = ["auth.users", "public.profiles", "public.projects", "public.project_images", "public.project_relationships", "public.comments", "public.project_votes", "public.comment_votes", "public.follows", "public.community_memberships", "public.task_interests", "public.step_progress", "public.notifications", "public.project_history"];
 const counts = async (query) => Object.fromEntries(await Promise.all(tables.map(async (t) => [t, (await query(`select count(*)::int n from ${t}`))[0].n])));
 const rules = (query) => query(`select 'policy' k, schemaname||tablename||policyname||coalesce(qual,'')||coalesce(with_check,'')||roles::text v from pg_policies
   union all select 'grant', table_schema||table_name||grantee||privilege_type from information_schema.role_table_grants where grantee in ('anon','authenticated') and table_schema in ('public','auth','remade_demo')
@@ -174,6 +181,90 @@ test("Supabase: seed, reseed and clean on the real schema", async () => {
   await db.close();
 });
 
+/** Every row in the seeded tables, without the columns that record when the script itself ran. */
+const contents = async (query) => {
+  const all = {};
+  for (const t of tables)
+    all[t] = (await query(`select to_jsonb(t) - 'updated_at' - 'search' as row from ${t} t`)).map((r) => JSON.stringify(r.row)).sort();
+  return all;
+};
+
+test("Supabase: until someone joins, a reseed starts over from the content", async () => {
+  const { db, query } = await database();
+  await seedSupabase(query, { now: NOW });
+  const fresh = await contents(query);
+  const user = (name) => data.users.find((u) => u.username === name).id;
+  // What older content, or an older version of this script, may have left.
+  const old = demoId("user", "retired_maker");
+  await query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)", [old, old + "@" + EMAIL_DOMAIN, { username: "retired_maker" }]);
+  await query("insert into public.comments (id, project_id, author_id, body) values ($1, $2, $3, 'Old')", [demoId("comment", "old"), post("nas").id, old]);
+  await query("insert into public.follows (follower_id, followee_id) values ($1, $2)", [user("nadia_k"), user("theo_cnc")]);
+  await query("update public.projects set accepted_comment_id = $2 where id = $1", [post("prod").id, data.comments.find((c) => c.post === post("prod").id).id]);
+  await query("update public.comments set body = 'Old text' where id = $1", [data.comments[0].id]);
+  await query("alter table remade_demo.environment drop column content");
+  await seedSupabase(query, { now: NOW });
+  assert.deepEqual(await contents(query), fresh);
+  await db.close();
+});
+
+test("Supabase: once someone joins, the content is locked and only dates move", async (t) => {
+  const { db, query } = await database();
+  await seedSupabase(query, { now: NOW - 60 * DAY });
+  const nas = post("nas");
+  const [first] = data.comments.filter((c) => c.post === nas.id && !c.parent);
+  const reader = post("reader");
+  const [{ id: visitor }] = await query("insert into auth.users (email, raw_user_meta_data) values ('v@example.com', $1) returning id", [{ username: "visitor" }]);
+  await query("insert into public.project_votes (project_id, user_id) values ($1, $2)", [nas.id, visitor]);
+  await query("insert into public.comment_votes (comment_id, user_id) values ($1, $2)", [first.id, visitor]);
+  await query("insert into public.comments (project_id, author_id, parent_id, body) values ($1, $2, $3, 'Same here')", [nas.id, visitor, first.id]);
+  await query("insert into public.step_progress (project_id, user_id, step) values ($1, $2, 0)", [nas.id, visitor]);
+  await query("insert into public.task_interests (project_id, user_id, task) values ($1, $2, $3)", [reader.id, visitor, reader.tasks.split("\n")[0].trim()]);
+  const router = data.posts.find((p) => p.key === "router");
+  await query("update public.comments set deleted_at = now() where id = $1", [router.accepted]);
+
+  // Real edits to the content, and a demo from before the content was recorded: all refused, nothing changed.
+  const before = await contents(query);
+  const refused = async (reason = /content has changed.*Nothing was changed/) => {
+    await assert.rejects(seedSupabase(query, { now: NOW }), reason);
+    assert.deepEqual(await contents(query), before);
+  };
+  const source = [...hardware, ...software].find((p) => p.key === "nas");
+  const { steps } = source;
+  source.steps = "Something else\n" + steps;
+  await refused();
+  source.steps = steps;
+  const removed = threads.nas.shift();
+  await refused();
+  threads.nas.unshift(removed);
+  const [{ content }] = await query("select content from remade_demo.environment");
+  await query("alter table remade_demo.environment drop column content");
+  await refused(/older version of this script.*Nothing was changed/);
+  await query("alter table remade_demo.environment add column content text");
+  await query("update remade_demo.environment set content = $1", [content]);
+
+  // A new default field in the app is not a content change.
+  blank.later = "";
+  t.after(() => delete blank.later);
+
+  // Unchanged content: every demo date moves by the same 60 days, and nothing else changes for anyone.
+  assert.deepEqual(await seedSupabase(query, { now: NOW }), { joined: 1 });
+  const undated = (all) => Object.fromEntries(Object.entries(all).map(([t, rows]) => [t, rows.map((r) => {
+    const { created_at, published_at, ...rest } = JSON.parse(r);
+    return JSON.stringify(rest);
+  }).sort()]));
+  const after = await contents(query);
+  assert.deepEqual(undated(after), undated(before));
+  const dates = (all) => Object.entries(all).filter(([t]) => t !== "auth.users").flatMap(([t, rows]) => rows.map((r) => {
+    const { created_at, ...rest } = JSON.parse(r);
+    return [t + JSON.stringify({ ...rest, published_at: undefined }), Date.parse(created_at), r.includes(visitor)];
+  })).filter(([, at]) => at);
+  const was = new Map(dates(before).map(([k, at]) => [k, at]));
+  for (const [key, at, own] of dates(after)) assert.equal(at - was.get(key), own ? 0 : 60 * DAY, key);
+  const [{ published_at }] = await query("select published_at from public.projects where id = $1", [nas.id]);
+  assert.equal(+new Date(published_at), nas.date);
+  await db.close();
+});
+
 test("Supabase: refuses the wrong target", async () => {
   const ref = "abcdefghijklmnopqrst";
   const url = `postgresql://postgres:pw@db.${ref}.supabase.co:5432/postgres`;
@@ -190,6 +281,13 @@ test("Supabase: refuses the wrong target", async () => {
   const { db, query } = await database();
   await assert.rejects(seedSupabase(query, { ref, appRefs: [ref] }), /app is configured/);
   assert.equal((await counts(query))["auth.users"], 0);
+  // Another connection holds the accounts table for too long.
+  const busy = async (sql, params) => {
+    if (sql.startsWith("lock table")) throw Object.assign(Error("canceling statement due to lock timeout"), { code: "55P03" });
+    return query(sql, params);
+  };
+  await assert.rejects(seedSupabase(busy), /database is busy.*Nothing was changed/);
+  assert.equal((await query("show lock_timeout"))[0].lock_timeout, "0", "the limit ends with the run");
   await db.close();
   assert.ok(data.users.every((u) => u.email.endsWith("@" + EMAIL_DOMAIN)));
 });
