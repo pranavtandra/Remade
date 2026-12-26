@@ -450,9 +450,11 @@ test("Draft suggestions can be inspected and dismissed without changing the draf
   await creator.goto("/create/hardware?test=suggestions");
   const title="Discarded Android Phone Camera";
   await field(creator,"Title").fill(title);
-  const box=creator.locator(".editor .suggestions");
+  const box=creator.locator(".editor .recommended");
   const link=box.locator(".matchtitle").first();
   await link.waitFor();
+  const shown=await box.boundingBox(),next=await field(creator,"Recovered materials, separated by commas").boundingBox();
+  assert.ok(shown.y+shown.height<=next.y,"suggestions cover the next field");
   const [preview]=await Promise.all([creator.waitForEvent("popup"),link.click()]);
   await preview.locator("article.detail").waitFor();
   await preview.close();

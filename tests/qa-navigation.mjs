@@ -501,7 +501,7 @@ test("Scroll depth after a project and Back, failed pagination, retry, and expir
   await tab.close();
 });
 
-test("The project sidebar never covers the project", async () => {
+test("The project sidebar never covers the project and holds related projects", async () => {
   const page = await session();
   for (const width of [767, 768, 1024, 1199, 1200, 1440]) {
     await page.setViewportSize({ width, height: 800 });
@@ -511,6 +511,13 @@ test("The project sidebar never covers the project", async () => {
     const below = side.y >= project.y + project.height - 1;
     const beside = side.x >= project.x + project.width - 1;
     assert.ok(width < 1200 ? below : beside, width + "px");
+    const related = await page.locator("#matches").boundingBox();
+    assert.ok(
+      related.x >= side.x &&
+        related.x + related.width <= side.x + side.width &&
+        related.y > side.y,
+      width + "px related projects",
+    );
   }
   await page.close();
 });

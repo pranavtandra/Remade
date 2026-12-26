@@ -67,7 +67,7 @@ export function Recommendations({
   if (dismissed || (!result.length && !project)) return null;
   const target = draft ? "_blank" : undefined;
   return (
-    <section className="side suggestions" id={project ? "matches" : undefined}>
+    <section className="side recommended" id={project ? "matches" : undefined}>
       <div className="row">
         <h2>
           {project

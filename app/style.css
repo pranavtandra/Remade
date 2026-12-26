@@ -944,10 +944,10 @@ blockquote { margin: 10px 0; padding: 8px 14px; border-left: 2px solid var(--str
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
-.suggestions {overflow-wrap:anywhere; margin-block:12px}
-.suggestions .row {justify-content:space-between}
-.suggestions article {padding-block:10px;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}
-.suggestions .matchtitle {display:block;margin-block:4px}
-.suggestions p {margin:4px 0;font-size:14px}
-.suggestions small {opacity:.8}
-.feed>.suggestions {padding:12px 16px}
+.recommended {overflow-wrap:anywhere; margin-block:12px}
+.recommended .row {justify-content:space-between}
+.recommended article {padding-block:10px;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.recommended .matchtitle {display:block;margin-block:4px}
+.recommended p {margin:4px 0;font-size:14px}
+.recommended small {opacity:.8}
+.feed>.recommended {padding:12px 16px}
