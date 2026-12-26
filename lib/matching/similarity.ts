@@ -7,23 +7,23 @@ export function jaccard(a: Terms, b: Terms) {
   const n = shared(a, b).length;
   return n / Math.max(1, a.size + b.size - n);
 }
+// Only plain words this long are checked for typos.
+const spellable = (t: string) => /^[a-z]{6,}$/.test(t);
+/** Whether two different words are one typo apart: a letter added, dropped, replaced or swapped with the next. */
 function near(a: string, b: string) {
-  if (
-    Math.min(a.length, b.length) < 6 ||
-    Math.abs(a.length - b.length) > 1 ||
-    /[^a-z]/.test(a + b)
-  )
-    return false;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  return a.length === b.length
-    ? a.slice(i + 1) === b.slice(i + 1) ||
-        (a[i] === b[i + 1] &&
-          a[i + 1] === b[i] &&
-          a.slice(i + 2) === b.slice(i + 2))
-    : a.length > b.length
-      ? a.slice(i + 1) === b.slice(i)
-      : a.slice(i) === b.slice(i + 1);
+  const size = Math.min(a.length, b.length);
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let start = 0,
+    end = 0;
+  while (start < size && a[start] === b[start]) start++;
+  while (end < size - start && a[a.length - 1 - end] === b[b.length - 1 - end])
+    end++;
+  const changed = size - start - end;
+  if (a.length !== b.length) return !changed;
+  return (
+    changed === 1 ||
+    (changed === 2 && a[start] === b[start + 1] && a[start + 1] === b[start])
+  );
 }
 export interface SimilarityProvider {
   compare(a: Terms, b: Terms, idf: (t: string) => number): number;
@@ -37,7 +37,8 @@ export const lexical: SimilarityProvider = {
       total = 0;
     const unmatched = [...b]
       .filter((t) => !a.has(t) && !t.includes(" "))
-      .slice(0, 40);
+      .slice(0, 40)
+      .filter(spellable);
     for (const t of b) {
       right += idf(t) ** 2;
       total += idf(t);
@@ -49,7 +50,7 @@ export const lexical: SimilarityProvider = {
       if (b.has(t)) {
         dot += w * w;
         overlap += w;
-      } else if (!t.includes(" ")) {
+      } else if (unmatched.length && spellable(t)) {
         const i = unmatched.findIndex((u) => near(t, u));
         if (i >= 0) {
           const v = idf(unmatched.splice(i, 1)[0]);
@@ -64,8 +65,9 @@ export const lexical: SimilarityProvider = {
       : 0;
   },
 };
+const relatives = new Set([...Object.entries(families), ...related].flat(2));
+/** How closely two different terms with relatives are related. */
 function affinity(a: string, b: string) {
-  if (a === b) return 1;
   for (const [family, members] of Object.entries(families)) {
     if (
       (family === a || members.includes(a)) &&
@@ -76,9 +78,11 @@ function affinity(a: string, b: string) {
   return related.some((r) => r.includes(a) && r.includes(b)) ? 0.3 : 0;
 }
 function technical(a: Terms, b: Terms, reuse: boolean) {
-  const rest = new Set(b);
-  let sum = 0;
-  for (const t of [...a].sort((x, y) => Number(b.has(y)) - Number(b.has(x)))) {
+  let sum = shared(a, b).length;
+  // Few terms have relatives, so comparing only those keeps long lists cheap.
+  const rest = new Set([...b].filter((t) => !a.has(t) && relatives.has(t)));
+  for (const t of a) {
+    if (b.has(t) || !relatives.has(t)) continue;
     let best = 0,
       key = "";
     for (const u of rest) {

@@ -306,6 +306,25 @@ for (const [name, unit] of [
     rank(docs, { ...crafted, community: "hardware" });
     assert.ok(performance.now() - start < 500);
   });
+test("many crafted projects do not stall the home feed", () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const code = (n) => letters[n % 26] + letters[Math.floor(n / 26)];
+  const words = (n, start, i) =>
+    Array.from({ length: n }, (_, j) => start + code(j) + code(i)).join(" ");
+  const docs = pool(
+    Array.from({ length: 60 }, (_, i) => ({
+      title: "Soil moisture irrigation pump " + i,
+      community: "software",
+      permission: "Allowed",
+      stack: "Python Linux " + words(110, "zz", i),
+      steps: "Soil moisture irrigation " + words(180, "qwerty", i),
+    })),
+  );
+  const saved = docs.slice(0, 24).map((d) => d.x.id);
+  const start = performance.now();
+  rank(docs, undefined, { me: "viewer", saved });
+  assert.ok(performance.now() - start < 1500);
+});
 test("memory needs are still compared", () => {
   const needs = {
     title: "Local model runner",
