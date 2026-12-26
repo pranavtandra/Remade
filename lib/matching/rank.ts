@@ -41,9 +41,9 @@ export function rank(
   const own = docs.filter((d) => me && d.x.user === me);
   const seen = new Set([...saved, ...own.flatMap((d) => [d.x.id, d.x.parent])]);
   // Set only on a published project's page, not for drafts or the home feed.
-  const page = source && docs.find((d) => d.x === source);
+  const published = source && docs.find((d) => d.x === source);
   const seeds = source
-    ? [page ?? extract(source)]
+    ? [published ?? extract(source)]
     : docs.filter((d) => seen.has(d.x.id)).slice(0, 24);
   const skills = new Set(own.flatMap((d) => [...d.skills]));
   const knownSkills = new Set([...names, ...skills]);
@@ -75,7 +75,7 @@ export function rank(
       why: string,
       stack: string[] = [],
     ) {
-      // Shared topics are weaker evidence, scored below the minimum on purpose.
+      // Same topic values are always below the minimum.
       if (kind !== "Same topic" && value < thresholds.minimum) return;
       if (value <= (results.get(id)?.value || 0)) return;
       const label =
@@ -179,12 +179,12 @@ export function rank(
           parts.length / Math.min(seed.parts.size, d.parts.size),
           "Shared parts include " + list(parts) + ".",
         );
-      const topic = page ? shared(page.topics, d.topics) : [];
+      const topic = published ? shared(published.topics, d.topics) : [];
       if (topic.length)
-        // Scaled to stay below the minimum, so closer matches always come first.
+        // Always above zero and below the minimum: any shared topic counts, but closer matches come first.
         offer(
           "Same topic",
-          thresholds.minimum * 0.99 * score(seed, d, idf, provider),
+          thresholds.minimum * (0.01 + 0.98 * score(seed, d, idf, provider)),
           explain(topic, [], []),
         );
       const linked =

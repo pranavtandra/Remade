@@ -27,7 +27,7 @@ A published project's page also lists "Same topic" suggestions: projects that sh
 
 ## Tuning and evaluation
 
-Edit lib/matching/config.ts for field weights, result thresholds and the detailed candidate limit. In lib/matching/dictionary.ts add a pipe-separated string with the canonical spelling first for an alias. Add technologies to tech or hardware for entity extraction. Use families or related for partial credit. Multiword aliases support up to four words. Edit lib/matching/purpose.ts for domain rules. An alternative SimilarityProvider can be passed to rank without changing retrieval or the UI.
+Edit lib/matching/config.ts for field weights, result thresholds and the detailed candidate limit. In lib/matching/dictionary.ts add a pipe-separated string with the canonical spelling first for an alias. Add technologies to tech or hardware for entity extraction. Use families or related for partial credit. Multiword aliases support up to four words. Edit lib/matching/purpose.ts for domain rules, and lib/matching/topics.ts for Same topic words and catch-all categories. An alternative SimilarityProvider can be passed to rank without changing retrieval or the UI.
 
 Run npm test for unit and API coverage. Run TUNE=1 node tests/matching.test.mjs for calibration only, then node tests/matching.test.mjs for all sets. Set SHOW=1 for individual ranked results. Run npm run test:db for database policies and npm run test:qa for the disposable SQLite browser suite.
 
@@ -35,7 +35,7 @@ Each synthetic query has one labeled relevant candidate. Precision@5 counts miss
 
 ## Operating limits
 
-Supabase uses the viewer's session to page through published IDs and versions on each request. A cold process fetches full public rows in batches of 60. Updates, deletions and visibility changes are reflected on the next request. The cache is per process, and the inverted index is rebuilt when the visible document snapshot changes. The server still has linear metadata traffic and memory use. For large installations, persist versioned term postings and document frequencies with equivalent RLS checks. Only the top 150 candidates by shared IDF mass get detailed pairwise scoring above that corpus size. Home uses up to 24 project seeds, 100 votes, 100 saves and 500 inventory records. SQLite retains its preexisting demo data loading behavior.
+Supabase uses the viewer's session to page through published IDs and versions on each request. A cold process fetches full public rows in batches of 60. Updates, deletions and visibility changes are reflected on the next request. The cache is per process, and the inverted index is rebuilt when the visible document snapshot changes. The server still has linear metadata traffic and memory use. For large installations, persist versioned term postings and document frequencies with equivalent RLS checks. Only the top 150 candidates by shared IDF mass get detailed pairwise scoring above that corpus size, so projects that share only a topic can be missed there. Home uses up to 24 project seeds, 100 votes, 100 saves and 500 inventory records. SQLite retains its preexisting demo data loading behavior.
 
 The dictionary and purpose rules are English-oriented. The matcher reads up to 3,000 README characters, caps the combined description at 160 distinct tokens, and can miss indirect paraphrases or misinterpret negation. A component name does not verify quantity, wiring or compatibility. The current profile has interests and no dedicated skills field. No project popularity enters scoring.
 

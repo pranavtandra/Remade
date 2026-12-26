@@ -16,6 +16,7 @@ registerHooks({
 });
 const { corpus } = await import("../lib/matching/cache.ts");
 const { rank } = await import("../lib/matching/rank.ts");
+const { thresholds } = await import("../lib/matching/config.ts");
 const { fields } = await import("../lib/matching/entities.ts");
 
 const { tokens } = await import("../lib/matching/text.ts");
@@ -244,7 +245,9 @@ for (const [key, expected] of [
   ["monitor", "tablet"],
 ])
   test("same topic: " + key + " suggests " + expected, () =>
-    assert.ok(suggested(key).some((r) => r.key === expected)),
+    assert.ok(
+      suggested(key).some((r) => r.key === expected && r.kind === "Same topic"),
+    ),
   );
 for (const [key, unrelated] of [
   ["transit", "nas-photos"],
@@ -258,8 +261,11 @@ for (const [key, unrelated] of [
   );
 test("same topic suggestions come after every closer match", () => {
   for (const { key } of demo) {
-    const kinds = suggested(key).map((r) => r.kind === "Same topic");
+    const results = suggested(key);
+    const kinds = results.map((r) => r.kind === "Same topic");
     assert.deepEqual(kinds, kinds.toSorted());
+    for (const r of results)
+      assert.equal(r.kind === "Same topic", r.value < thresholds.minimum);
   }
 });
 // Kinds suggested on the first project's page when only these two projects exist.
@@ -268,7 +274,7 @@ const kinds = (a, b) => {
   return rank(docs, docs[0].x).map((r) => r.kind);
 };
 test("catch-all and default categories are not topics", () => {
-  const shared = (category) =>
+  const kindsFor = (category) =>
     kinds(
       { category, title: "wall shelf" },
       { category, title: "pallet table" },
@@ -280,10 +286,15 @@ test("catch-all and default categories are not topics", () => {
     "DIY",
     "Misc.",
     "none",
+    "N/A",
+    "Developer-Tools",
+    "Uncategorized",
+    "-",
     "",
   ])
-    assert.deepEqual(shared(category), [], category);
-  assert.deepEqual(shared("Furniture"), ["Same topic"]);
+    assert.deepEqual(kindsFor(category), [], category);
+  for (const category of ["Furniture", "C++", "Building"])
+    assert.deepEqual(kindsFor(category), ["Same topic"], category);
 });
 for (const [title, other] of [
   ["Automatic window blinds", "Braille label maker"],
@@ -291,12 +302,36 @@ for (const [title, other] of [
   ["Beginner tutorial: solder a lamp", "Classroom quiz app"],
   ["Render farm", "Greenhouse vents"],
   ["Revived my grandfather's radio", "Abandoned bus tracker"],
+  ["Gardenia soap", "Garden planner"],
+  ["Greenhouse gas calculator", "Garden planner"],
+  ["Step by step free guide to soldering", "Braille label maker"],
+  ["Light pollution map", "Air quality logger"],
 ])
   test("not a shared topic: " + title + ", " + other, () =>
     assert.deepEqual(
       kinds({ title, summary: "oak" }, { title: other, summary: "oak" }),
       [],
     ),
+  );
+// Nothing else in common, not even a word.
+for (const [title, other] of [
+  ["Wheelchair ramp", "Braille labels"],
+  ["Seedlings on a shelf", "Hydroponic lettuce tower"],
+  ["Pollution logger", "Weather station"],
+  ["Line-following robot", "Delivery drones"],
+  ["Object detection for birds", "Image classification of leaves"],
+  ["Text to speech reader", "Dictation with speech recognition"],
+  ["Sales dashboard", "Data visualization of rainfall"],
+  ["Classroom quiz", "Homework planner"],
+  ["Volunteer rota", "Food bank stock list"],
+  ["Smart home hub", "Home automation switches"],
+  ["Laptop NAS", "Backup server in a shoebox"],
+  ["Offline maps", "Bus tracking"],
+  ["Wayfinding signs", "Step-free routes"],
+  ["Local AI helper", "Local LLM on a phone"],
+])
+  test("shared topic: " + title + ", " + other, () =>
+    assert.equal(kinds({ title }, { title: other }).length, 1),
   );
 test("topic words do not affect closer matches", () =>
   assert.deepEqual(
