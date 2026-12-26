@@ -362,4 +362,4 @@ export const comments = {
 };
 
 /** Post key → path of indexes to the comment the author accepted as the answer. */
-export const accepted = { router: [0] };
+export const accepted = { router: [0], toolshare: [0] };

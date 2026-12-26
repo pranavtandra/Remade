@@ -286,7 +286,7 @@ Photograph a ruler first so you can work out the scale`,
     notes: "Edges are blurry because the flipped lens isn't perfectly centred. Good enough for solder joints, not for measuring.", license: "Attribution", status: "Completed",
   },
   {
-    key: "arm", user: "mkovacs", days: 19.3, votes: 37, photos: [112, 19],
+    key: "arm", user: "mkovacs", days: 19.3, votes: 37, photos: [112],
     title: "4-axis arm from two scrapped 3D printers. The elbow joint is my problem.",
     summary: `Two printers were being thrown out at work: one with a dead mainboard, one with a warped bed. Between them I had nine NEMA 17 motors, four belts, a good power supply, linear rods and more M3 screws than I'll use in this life.
 
