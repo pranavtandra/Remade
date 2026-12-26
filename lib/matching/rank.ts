@@ -6,7 +6,12 @@ import { lexical, score, shared } from "./similarity";
 import { explain, list } from "./explain";
 import { names } from "./text";
 type Kind =
-  "Similar" | "Build upon" | "Collaborate" | "Components" | "Interest";
+  | "Similar"
+  | "Same topic"
+  | "Build upon"
+  | "Collaborate"
+  | "Components"
+  | "Interest";
 export type Result = {
   id: string;
   title: string;
@@ -35,8 +40,10 @@ export function rank(
   const { me, saved = [], inventory = [], interests = [] } = profile;
   const own = docs.filter((d) => me && d.x.user === me);
   const seen = new Set([...saved, ...own.flatMap((d) => [d.x.id, d.x.parent])]);
+  // Set only on a published project's page, not for drafts or the home feed.
+  const page = source && docs.find((d) => d.x === source);
   const seeds = source
-    ? [docs.find((d) => d.x === source) ?? extract(source)]
+    ? [page ?? extract(source)]
     : docs.filter((d) => seen.has(d.x.id)).slice(0, 24);
   const skills = new Set(own.flatMap((d) => [...d.skills]));
   const knownSkills = new Set([...names, ...skills]);
@@ -68,8 +75,9 @@ export function rank(
       why: string,
       stack: string[] = [],
     ) {
-      if (value < thresholds.minimum || value <= (results.get(id)?.value || 0))
-        return;
+      // Shared topics are weaker evidence, scored below the minimum on purpose.
+      if (kind !== "Same topic" && value < thresholds.minimum) return;
+      if (value <= (results.get(id)?.value || 0)) return;
       const label =
         value >= thresholds.veryStrong
           ? "Very strong match"
@@ -170,6 +178,14 @@ export function rank(
           "Components",
           parts.length / Math.min(seed.parts.size, d.parts.size),
           "Shared parts include " + list(parts) + ".",
+        );
+      const topic = page ? shared(page.topics, d.topics) : [];
+      if (topic.length)
+        // Scaled to stay below the minimum, so closer matches always come first.
+        offer(
+          "Same topic",
+          thresholds.minimum * 0.99 * score(seed, d, idf, provider),
+          explain(topic, [], []),
         );
       const linked =
         (a.id && x.parent === a.id) ||

@@ -23,6 +23,8 @@ Stack uses a soft Jaccard, with exact aliases worth 1, family relationships 0.45
 
 A reuse recommendation requires permission. Matching at least two explicit device requirements can qualify via requirement coverage after OS and memory checks. A documented remake relationship with shared content and tools can qualify via an equal blend of lineage and declared tool overlap. Collaboration uses coverage of recognized requested skills by the viewer's published stacks and tools. Required skills on someone else's project are never attributed to the viewer. Component suggestions use overlap relative to the smaller parts list, or coverage of a project's parts by available inventory. Selected interests use direct term coverage. These rankings compete for one slot per project and are not displayed as similarity percentages.
 
+A published project's page also lists "Same topic" suggestions: projects that share a topic in their title or an equal category, even when their descriptions have little wording in common. Passing mentions in the text do not count, and neither do catch-all categories or the editor's default ones. These always rank below every other suggestion and show no percentage. Drafts and the home feed do not use them. Pairs ruled out by the OS or memory checks are not suggested by topic either. The rules are in lib/matching/topics.ts, separate from the purpose rules, so changing them never affects the scores above.
+
 ## Tuning and evaluation
 
 Edit lib/matching/config.ts for field weights, result thresholds and the detailed candidate limit. In lib/matching/dictionary.ts add a pipe-separated string with the canonical spelling first for an alias. Add technologies to tech or hardware for entity extraction. Use families or related for partial credit. Multiword aliases support up to four words. Edit lib/matching/purpose.ts for domain rules. An alternative SimilarityProvider can be passed to rank without changing retrieval or the UI.
@@ -45,14 +47,14 @@ Measured with Node 24.22.1 via node tests/matching.test.mjs. The community set p
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Tuning | 30 | 60 | 20.0% | 100% | 0.983 | 96.7% | 0.353 ms |
 | Held out | 10 | 20 | 20.0% | 100% | 1.000 | 100% | 0.048 ms |
-| Community | 5 | 33 | 32.0% | 80% | 0.800 | 80% | 0.798 ms |
-| Demo | 12 | 34 | 28.3% | 47.2% | 1.000 | 100% | 4.415 ms |
+| Community | 5 | 33 | 36.0% | 90% | 1.000 | 100% | 0.642 ms |
+| Demo | 12 | 34 | 33.3% | 55.6% | 1.000 | 100% | 2.172 ms |
 
-Initial tuning retrieved 30 labeled results in 39 suggestions. Moving five points of weight from stack to purpose, raising the cutoff from 55% to 58% and tightening the shared evidence checks retained 30 in 34. On the demo corpus, 17 of 18 returned items were labeled relevant. The system missed 19 of 36 labeled connections, including alternatives suppressed by the one-per-family rule.
+Initial tuning retrieved 30 labeled results in 39 suggestions. Moving five points of weight from stack to purpose, raising the cutoff from 55% to 58% and tightening the shared evidence checks retained 30 in 34. On the demo corpus, 20 of 31 returned items were labeled relevant. The other 11 are mostly topic suggestions from outside the labeled families, which the labels do not cover. The system missed 16 of 36 labeled connections, including alternatives suppressed by the one-per-family rule.
 
 ## Changed files
 
-- Engine in lib/matching/ includes cache.ts, config.ts, dictionary.ts, entities.ts, explain.ts, purpose.ts, rank.ts, similarity.ts, text.ts and vector.ts.
+- Engine in lib/matching/ includes cache.ts, config.ts, dictionary.ts, entities.ts, explain.ts, purpose.ts, rank.ts, similarity.ts, text.ts, topics.ts and vector.ts.
 - Server changes include app/api/route.ts, lib/server/api.ts, lib/server/mutations.ts, lib/server/recommend.ts and lib/server/views.ts.
 - Interface changes include app/board.tsx, app/editor.tsx, app/page.tsx, app/project.tsx, app/recommendations.tsx and app/style.css.
 - Tests and scripts include package.json, tests/backend.test.mjs, tests/matching-data.mjs, tests/matching.test.mjs, tests/qa-projects.mjs and tests/qa-social.mjs. The social QA selectors follow the current profile menus and empty state.

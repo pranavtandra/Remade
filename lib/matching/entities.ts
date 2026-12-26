@@ -2,6 +2,7 @@ import type { Item } from "../../app/model";
 import { tech, hardware } from "./dictionary";
 import { classify } from "./purpose";
 import { grams, tokens } from "./text";
+import { topics } from "./topics";
 export type Project = Partial<Item> & {
   tags?: string[];
   private?: boolean;
@@ -110,6 +111,7 @@ export function extract(x: Project) {
     parts,
     help: new Set(help),
     purpose,
+    topics: topics(title, x.category),
     category,
     tags,
     title: grams(heading),

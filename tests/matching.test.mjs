@@ -209,17 +209,122 @@ if (!process.env.TUNE) {
     ["water", "water-esp", "water-solar", "weather"],
     ["campus", "campus-i18n", "campus-offline", "campus-mobile"],
   ];
+  const docs = corpus(items);
   evaluate(
     "demo",
-    corpus(items),
+    docs,
     groups.flatMap((g) =>
       g.map((id) => [
-        items.find((x) => x.id === id),
+        docs.find((d) => d.x.id === id).x,
         g.filter((k) => k !== id),
       ]),
     ),
   );
 }
+// Demo projects, with everything suggested on each one's page.
+const demo = dataset().posts.filter((p) => !p.item.topic);
+const demoDocs = corpus(demo.map((p) => p.item));
+const suggested = (key) => {
+  const { id } = demo.find((p) => p.key === key).item;
+  return rank(demoDocs, demoDocs.find((d) => d.x.id === id).x).map((r) => ({
+    ...r,
+    key: demo.find((p) => p.item.id === r.id).key,
+  }));
+};
+for (const [key, expected] of [
+  ["rover", "arm"],
+  ["arm", "cnc"],
+  ["cnc", "rover"],
+  ["uniext", "campus"],
+  ["reader", "uniext"],
+  ["aac", "reader"],
+  ["localai", "nas-ai"],
+  ["transit", "campus"],
+  ["saas", "surplus"],
+  ["monitor", "tablet"],
+])
+  test("same topic: " + key + " suggests " + expected, () =>
+    assert.ok(suggested(key).some((r) => r.key === expected)),
+  );
+for (const [key, unrelated] of [
+  ["transit", "nas-photos"],
+  ["transit", "cnc"],
+  ["olddash", "aac"],
+  ["surplus", "reader"],
+  ["abandoned", "transit"],
+])
+  test("a passing mention is not a topic: " + key + ", " + unrelated, () =>
+    assert.ok(!suggested(key).some((r) => r.key === unrelated)),
+  );
+test("same topic suggestions come after every closer match", () => {
+  for (const { key } of demo) {
+    const kinds = suggested(key).map((r) => r.kind === "Same topic");
+    assert.deepEqual(kinds, kinds.toSorted());
+  }
+});
+// Kinds suggested on the first project's page when only these two projects exist.
+const kinds = (a, b) => {
+  const docs = pool([a, b]);
+  return rank(docs, docs[0].x).map((r) => r.kind);
+};
+test("catch-all and default categories are not topics", () => {
+  const shared = (category) =>
+    kinds(
+      { category, title: "wall shelf" },
+      { category, title: "pallet table" },
+    );
+  for (const category of [
+    "Electronics",
+    "Home",
+    "Developer Tools",
+    "DIY",
+    "Misc.",
+    "none",
+    "",
+  ])
+    assert.deepEqual(shared(category), [], category);
+  assert.deepEqual(shared("Furniture"), ["Same topic"]);
+});
+for (const [title, other] of [
+  ["Automatic window blinds", "Braille label maker"],
+  ["Weatherproof box", "Air quality logger"],
+  ["Beginner tutorial: solder a lamp", "Classroom quiz app"],
+  ["Render farm", "Greenhouse vents"],
+  ["Revived my grandfather's radio", "Abandoned bus tracker"],
+])
+  test("not a shared topic: " + title + ", " + other, () =>
+    assert.deepEqual(
+      kinds({ title, summary: "oak" }, { title: other, summary: "oak" }),
+      [],
+    ),
+  );
+test("topic words do not affect closer matches", () =>
+  assert.deepEqual(
+    kinds(
+      {
+        title: "Invoice parser",
+        summary: "Parse invoice files for a food bank",
+        stack: "Python",
+      },
+      {
+        title: "Invoice parser tool",
+        summary: "Parse invoice files, abandoned in 2019",
+        stack: "Python",
+      },
+    ),
+    ["Similar"],
+  ));
+test("the home feed only gets close matches", () => {
+  const docs = pool([
+    { category: "Furniture", title: "wall shelf" },
+    { category: "Furniture", title: "pallet table" },
+  ]);
+  assert.deepEqual(rank(docs, undefined, { me: "viewer", saved: ["0"] }), []);
+});
+test("drafts only get close matches", () => {
+  const row = { category: "Furniture", title: "wall shelf" };
+  assert.deepEqual(pair(row, { ...row, title: "pallet table" }), []);
+});
 test("CV in hiring context", () =>
   assert.deepEqual(tokens("CV job resume"), ["resume", "job"]));
 test("conflicting devices", () =>
