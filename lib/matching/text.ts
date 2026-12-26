@@ -19,6 +19,7 @@ export const names = new Set(phrases.values());
 export function tokens(s = "", context = s) {
   const parts = clean(s).split(/\s+/),
     out: string[] = [];
+  let cv = ""; // Reads the whole context, so decide it at most once.
   for (let i = 0; i < parts.length;) {
     let word = parts[i],
       size = 1;
@@ -32,7 +33,7 @@ export function tokens(s = "", context = s) {
     }
     i += size;
     if (word === "cv")
-      word =
+      word = cv ||=
         /\b(image|vision|yolo|opencv|camera|detection|video|images)\b/i.test(
           context,
         ) && !/(resume|job|career)/i.test(context)

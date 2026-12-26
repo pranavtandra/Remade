@@ -130,7 +130,7 @@ export function rank(
         const req = software.x.requirements?.toLowerCase() || "";
         const supply = [...device.supply].join(" ");
         const ram = (s: string) =>
-          Number(s.match(/(\d+)\s*gb\s*ram/i)?.[1] || 0);
+          Number(s.match(/(?<!\d)(\d{1,6})\s*gb\s*ram/i)?.[1] || 0);
         const memory = ram(
           [device.x.specs, device.x.hardware, device.x.materials].join(" "),
         );

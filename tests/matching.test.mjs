@@ -16,6 +16,7 @@ registerHooks({
 });
 const { corpus } = await import("../lib/matching/cache.ts");
 const { rank } = await import("../lib/matching/rank.ts");
+const { fields } = await import("../lib/matching/entities.ts");
 
 const { tokens } = await import("../lib/matching/text.ts");
 const { dataset } = await import("../demo/dataset.mjs");
@@ -285,4 +286,39 @@ test("large corpus retrieves uncommon terms", () => {
     rank(pool(rows), { title: "solar panel optimization" })[0].id,
     "250",
   );
+});
+// Before the fix each of these blocked the server for a second or more; now they take a few milliseconds.
+for (const [name, unit] of [
+  ["cv", "cv "],
+  ["digits", "1"],
+])
+  test("text at the length limit stays fast: " + name, () => {
+    const text = unit.repeat(6000 / unit.length);
+    const crafted = Object.fromEntries(fields.map((k) => [k, text]));
+    const docs = pool(
+      Array.from({ length: 60 }, (_, i) => ({
+        title: "Desk lamp " + i,
+        community: "software",
+        requirements: "8 GB RAM",
+      })),
+    );
+    const start = performance.now();
+    rank(docs, { ...crafted, community: "hardware" });
+    assert.ok(performance.now() - start < 500);
+  });
+test("memory needs are still compared", () => {
+  const needs = {
+    title: "Local model runner",
+    community: "software",
+    requirements: "Linux, Webcam, 16 GB RAM",
+  };
+  const has = (memory) => ({
+    title: "Salvaged workstation",
+    community: "hardware",
+    materials: "Linux, Webcam",
+    permission: "Allowed",
+    specs: memory,
+  });
+  assert.equal(pair(needs, has("32 GB RAM"))[0]?.kind, "Build upon");
+  assert.deepEqual(pair(needs, has("8 GB RAM")), []);
 });
