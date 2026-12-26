@@ -1,4 +1,5 @@
-import { useRef, type ReactNode } from "react";
+import { createClient } from "../lib/supabase/client";
+import { useEffect, useState, useRef, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2, Link2 } from "lucide-react";
 import { Avatar, Menu } from "./social";
 import { Totals } from "./community";
@@ -17,6 +18,46 @@ type Props = {
   saved: (post: Item) => boolean;
   change: (tab: string) => void;
 };
+
+function Following({ user, data }: Pick<Props, "user" | "data">) {
+  const hosted = data.auth?.mode === "supabase";
+  const [count, setCount] = useState<number | null>();
+
+  useEffect(() => {
+    if (!hosted) return;
+    // Hosted events only include the viewer's reactions. Request just the public count.
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const result = await createClient()
+          .from("follows")
+          .select(
+            "follower:profiles!follows_follower_id_fkey!inner(username)",
+            {
+              count: "exact",
+              head: true,
+            },
+          )
+          .eq("follower.username", user)
+          .abortSignal(controller.signal);
+        if (!controller.signal.aborted) setCount(result.count);
+      } catch {
+        if (!controller.signal.aborted) setCount(null);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [hosted, user]);
+
+  const total = hosted
+    ? count
+    : data.events.filter((e) => e.kind === "follow" && e.user === user).length;
+  return (
+    <span>
+      <strong>{total === undefined ? "…" : (total ?? "—")}</strong> following
+    </span>
+  );
+}
 
 export default function Profile({
   user,
@@ -225,6 +266,7 @@ export default function Profile({
             <span>
               <strong>{countOf(data, "follow", user)}</strong> followers
             </span>
+            <Following key={user} user={user} data={data} />
             <span>
               <strong>{work.length}</strong> builds
             </span>

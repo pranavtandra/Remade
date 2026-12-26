@@ -233,3 +233,13 @@ button.option[role] {
     letter-spacing: -0.02em;
   }
 }
+@container (max-width: 380px) {
+  .header .stats {
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .header .stats strong {
+    display: block;
+    font-size: 15px;
+  }
+}
