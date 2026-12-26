@@ -1,6 +1,7 @@
 "use client";
-import {Reaction,Author,Avatar} from './social'
+import {Reaction,Author} from './social'
 import Board,{Post,Empty,Labels,} from './board'
+import Profile from './profile'
 import Shell from './shell'
 import {Inbox,Notifications} from './inbox'
 import Project,{Matches,Facts} from './project'
@@ -193,26 +194,6 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
       </>
     ) : (
       <Empty><p>{page==="collections"?"Nothing saved yet. Save a project to come back to it.":detail==="Remakes"?"Be the first to take this project further.":"Nothing here yet."}</p><a href="/explore">Explore projects →</a></Empty>
-    );
-  }
-  function tabs(
-    options: string[],
-    selected: string,
-    change: (v: string) => void,
-  ) {
-    return (
-      <div className="tabs">
-        {options.map((o) => (
-          <button
-            key={o}
-            aria-pressed={selected === o}
-            className={selected === o ? "selected" : ""}
-            onClick={() => change(o)}
-          >
-            {o}
-          </button>
-        ))}
-      </div>
     );
   }
   function view(): ReactNode {
@@ -724,76 +705,22 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
       const u = data!.users.find(name => name === requested) ??
         (supa && data!.users.find(name => name.toLowerCase() === requested.toLowerCase()));
       if (!u) return unavailable;
-      const drafts = items.filter((x) => x.user === u && x.draft),
-        arr = builds.filter((x) => x.user === u && !x.draft);
       return (
-        <>
-          <section className="panel">
-            <h1>
-              <Avatar user={u}/> {u}
-            </h1>
-            <p>{events.find((e) => e.kind === "bio" && e.user === u)?.body}</p>
-            <p>
-              {count("follow", u)} followers · {arr.length} builds ·{" "}
-              {arr.reduce((v, x) => v + votes(x), 0)} upvotes
-            </p>
-            <p>
-              {arr.filter(software).length} software ·{" "}
-              {arr.filter((x) => !software(x)).length} hardware ·{" "}
-              {arr.filter((x) => x.parent).length} iterations ·{" "}
-              {builds.filter((x) => x.maintainer === u).length} adopted
-            </p>
-            {social(u)}
-            {u === me && <a href="/settings">Edit profile</a>}
-          </section>
-          {tabs(
-            [
-              "Overview",
-              "Software",
-              "Hardware",
-              "Discussions",
-              "Remakes",
-              "Collaborations",
-              "Collections",
-              "Impact",
-              ...(u === me ? ["Drafts"] : []),
-            ],
-            detail,
-            tab => {
-              const dest = new URL(location.href);
-              dest.searchParams.set("tab", tab);
-              history.replaceState(history.state, "", dest);
-              N(9);
-              D(tab);
-            },
-          )}
-          {detail === "Impact" ? (
-            <Totals items={arr} events={events} />
-          ) : detail === "Collections" && u !== me ? (
-            <p>Private collection</p>
-          ) : (
-            grid(
-              detail === "Drafts"
-                ? drafts
-                : detail === "Collections"
-                ? items.filter((x) => has("save", x.id))
-                : detail === "Overview"
-                  ? items.filter((x) => x.user === u && !x.draft)
-                  : detail === "Discussions"
-                    ? topics.filter((x) => x.user === u && !x.draft)
-                    : detail === "Collaborations"
-                      ? builds.filter(
-                          (x) =>
-                            x.maintainer === u || (x.user === u && x.extra),
-                        )
-                      : arr.filter((x) =>
-                          detail === "Remakes"
-                            ? x.parent
-                            : x.community === detail.toLowerCase(),
-                        ),
-            )
-          )}
-        </>
+        <Profile
+          user={u}
+          data={data!}
+          detail={detail}
+          social={social(u)}
+          grid={grid}
+          saved={(x) => has("save", x.id)}
+          change={(tab) => {
+            const dest = new URL(location.href);
+            dest.searchParams.set("tab", tab);
+            history.replaceState(history.state, "", dest);
+            N(9);
+            D(tab);
+          }}
+        />
       );
     }
     if (page === "collections")
