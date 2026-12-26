@@ -449,12 +449,22 @@ test("Add, remove and restore source, create cross-community combined draft", as
 test("Draft suggestions can be inspected and dismissed without changing the draft",async()=>{
   await creator.goto("/create/hardware?test=suggestions");
   const title="Discarded Android Phone Camera";
+  const materials=field(creator,"Recovered materials, separated by commas"),top=async()=>(await materials.boundingBox()).y;
+  const before=await top();
   await field(creator,"Title").fill(title);
   const box=creator.locator(".editor .recommended");
   const link=box.locator(".matchtitle").first();
   await link.waitFor();
-  const shown=await box.boundingBox(),next=await field(creator,"Recovered materials, separated by commas").boundingBox();
-  assert.ok(shown.y+shown.height<=next.y,"suggestions cover the next field");
+  assert.equal(await top(),before,"suggestions move the fields");
+  const publish=await btn(creator,"Publish").boundingBox();
+  assert.ok((await box.boundingBox()).y>=publish.y+publish.height,"suggestions cover the form");
+  await materials.fill("Camera");
+  assert.equal(await box.count(),1,"suggestions disappear while typing");
+  await creator.route("**/api",r=>r.fulfill({status:503,json:{}}),{times:1});
+  await materials.fill("Camera, lens");
+  await box.waitFor({state:"detached"});
+  await materials.fill("Camera");
+  await link.waitFor();
   const [preview]=await Promise.all([creator.waitForEvent("popup"),link.click()]);
   await preview.locator("article.detail").waitFor();
   await preview.close();

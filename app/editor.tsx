@@ -240,7 +240,6 @@ try{if(await save(item))clearDraft();else X('Not published. Check the issue abov
 </details>}
           {field("title", "Title", undefined, true)}
           {field("summary", "Description", undefined, true)}
-          {!b.topic&&(!b.id||b.draft)&&<Recommendations draft={b}/> }
 {field(sw?'stack':'materials',sw?'Tags and technologies, comma separated':b.topic?'Tags, comma separated':'Recovered materials, separated by commas',undefined,!sw&&!b.topic)}
 {b.status==='Poll'&&field('tasks','Options, one per line',undefined,true)}
 {b.parent&&field('change','What inspired your changes?',undefined,true)}
@@ -436,4 +435,7 @@ try{if(await save(item))clearDraft();else X('Not published. Check the issue abov
   }}>Delete</button>}
   <button className="btn" type="button" aria-pressed={preview} onClick={() => P(!preview)}>{preview ? "Hide preview" : "Preview"}</button>
   <button disabled={pending} className="primary">{busy ? "Publishing…" : "Publish"}</button>
-</div></form>}
+</div>
+{/* Last, so results appearing never move a field or button. */}
+{!b.topic&&(!b.id||b.draft)&&<Recommendations draft={b}/>}
+</form>}

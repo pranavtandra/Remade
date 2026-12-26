@@ -35,11 +35,13 @@ export function Recommendations({
         .match(/[\w+#.]{2,}/g),
     ).size >= 2;
   useEffect(() => {
-    set([]);
+    // Keep a draft's results until new ones arrive, so the page doesn't jump while typing.
+    if (!draft || !ready) set([]);
     if (dismissed || !ready) return;
     const controller = new AbortController();
     const timer = setTimeout(
       async () => {
+        let data: unknown;
         try {
           const response = await fetch("/api", {
             method: "POST",
@@ -50,12 +52,11 @@ export function Recommendations({
             }),
             signal: controller.signal,
           });
-          if (!response.ok) return;
-          const data = await response.json();
-          if (!controller.signal.aborted && Array.isArray(data)) set(data);
+          if (response.ok) data = await response.json();
         } catch {
           /* Optional discovery must never interrupt editing. */
         }
+        if (!controller.signal.aborted) set(Array.isArray(data) ? data : []);
       },
       draft ? 500 : 0,
     );
