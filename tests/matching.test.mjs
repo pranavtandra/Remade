@@ -289,13 +289,42 @@ test("catch-all and default categories are not topics", () => {
     "N/A",
     "Developer-Tools",
     "Uncategorized",
+    "Apps",
+    "Web app",
+    "DIY Projects",
+    "Other / misc",
+    "Tools & Hardware",
+    "2024",
+    "+",
     "-",
     "",
   ])
     assert.deepEqual(kindsFor(category), [], category);
-  for (const category of ["Furniture", "C++", "Building"])
+  for (const category of ["Furniture", "C++", "Building", "हिन्दी"])
     assert.deepEqual(kindsFor(category), ["Same topic"], category);
 });
+for (const [a, b] of [
+  ["3D-printing", "3D printing"],
+  ["Robotics!", "robotics"],
+  ["Arts & Crafts", "arts and crafts"],
+])
+  test("same category: " + a + ", " + b, () =>
+    assert.deepEqual(
+      kinds(
+        { category: a, title: "wall shelf" },
+        { category: b, title: "pallet table" },
+      ),
+      ["Same topic"],
+    ),
+  );
+test("a title can share a topic with a category", () =>
+  assert.deepEqual(
+    kinds(
+      { title: "Smart home hub" },
+      { title: "pallet table", category: "Home-Automation" },
+    ),
+    ["Same topic"],
+  ));
 for (const [title, other] of [
   ["Automatic window blinds", "Braille label maker"],
   ["Weatherproof box", "Air quality logger"],
@@ -324,14 +353,18 @@ for (const [title, other] of [
   ["Sales dashboard", "Data visualization of rainfall"],
   ["Classroom quiz", "Homework planner"],
   ["Volunteer rota", "Food bank stock list"],
-  ["Smart home hub", "Home automation switches"],
   ["Laptop NAS", "Backup server in a shoebox"],
   ["Offline maps", "Bus tracking"],
   ["Wayfinding signs", "Step-free routes"],
+  ["Wayfinder", "Offline mapping"],
+  ["Step-free routing", "Bus tracker"],
+  ["Step-free station access", "Braille labels"],
+  ["Step-free paths", "Wheelchair ramp"],
+  ["Greenhouse gasket", "Hydroponic lettuce tower"],
   ["Local AI helper", "Local LLM on a phone"],
 ])
   test("shared topic: " + title + ", " + other, () =>
-    assert.equal(kinds({ title }, { title: other }).length, 1),
+    assert.deepEqual(kinds({ title }, { title: other }), ["Same topic"]),
   );
 test("topic words do not affect closer matches", () =>
   assert.deepEqual(

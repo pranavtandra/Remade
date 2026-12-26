@@ -50,12 +50,12 @@ Measured with Node 24.22.1 via node tests/matching.test.mjs. The community set p
 | Community | 5 | 33 | 36.0% | 90% | 1.000 | 100% | 0.642 ms |
 | Demo | 12 | 34 | 33.3% | 55.6% | 1.000 | 100% | 2.172 ms |
 
-Initial tuning retrieved 30 labeled results in 39 suggestions. Moving five points of weight from stack to purpose, raising the cutoff from 55% to 58% and tightening the shared evidence checks retained 30 in 34. On the demo corpus, 20 of 31 returned items were labeled relevant. The other 11 are mostly topic suggestions from outside the labeled families, which the labels do not cover. The system missed 16 of 36 labeled connections, including alternatives suppressed by the one-per-family rule.
+Initial tuning retrieved 30 labeled results in 39 suggestions. Moving five points of weight from stack to purpose, raising the cutoff from 55% to 58% and tightening the shared evidence checks retained 30 in 34. On the demo corpus, 20 of 32 returned items were labeled relevant. The other 12 are mostly topic suggestions from outside the labeled families, which the labels do not cover. The system missed 16 of 36 labeled connections, including alternatives suppressed by the one-per-family rule.
 
 ## Changed files
 
 - Engine in lib/matching/ includes cache.ts, config.ts, dictionary.ts, entities.ts, explain.ts, purpose.ts, rank.ts, similarity.ts, text.ts, topics.ts and vector.ts.
 - Server changes include app/api/route.ts, lib/server/api.ts, lib/server/mutations.ts, lib/server/recommend.ts and lib/server/views.ts.
 - Interface changes include app/board.tsx, app/editor.tsx, app/page.tsx, app/project.tsx, app/recommendations.tsx and app/style.css.
-- Tests and scripts include package.json, tests/backend.test.mjs, tests/matching-data.mjs, tests/matching.test.mjs, tests/qa-projects.mjs and tests/qa-social.mjs. The social QA selectors follow the current profile menus and empty state.
+- Tests and scripts include package.json, tests/backend.test.mjs, tests/matching-data.mjs, tests/matching.test.mjs, tests/qa-navigation.mjs, tests/qa-projects.mjs and tests/qa-social.mjs. The social QA selectors follow the current profile menus and empty state.
 - This guide is MATCHING.md.
