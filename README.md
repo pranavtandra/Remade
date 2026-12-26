@@ -10,6 +10,8 @@ The first API request creates SQLite tables and loads fictional data from app/se
 
 Stop the server and run `ENABLE_DEMO_MODE=true npm run demo:reset` to archive the local database and reseed on the next visit after restarting. Backups in remade.sqlite.backup-* contain private demo data. Use a fresh browser context to clear local drafts and theme choices.
 
+To show a full, realistic community instead, run `npm run demo`. It uses its own database file. See [demo/README.md](demo/README.md).
+
 ## Three-minute cross-community demo
 
 1. Open /software and /hardware, then /build/s0. The classifier is a fictional manual project with a local README, history and tasks. It has no external repository. For a real public import, sign in and use Create → Software Project.

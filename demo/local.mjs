@@ -1,6 +1,6 @@
 // Seeds and cleans the local SQLite demo store that app/local.ts reads (one JSON document of items and events).
 import { DatabaseSync } from "node:sqlite";
-import { dataset, isDemoId } from "./dataset.mjs";
+import { dataset, demoId, demoUsernames, isDemoId } from "./dataset.mjs";
 import { split } from "../app/model.ts";
 
 export const DEFAULT_FILE = "demo.sqlite";
@@ -18,7 +18,7 @@ function update(file, change) {
       const row = db.prepare("select data from state where id=1").get();
       const state = row ? JSON.parse(String(row.data)) : { version: 3, demo: true, me: "", users: [], items: [], events: [] };
       if ((state.version || 0) < 3) throw Error("This database predates the current format. Open it once in the app, then retry.");
-      const accounts = new Set(db.prepare("select name from accounts").all().map((a) => String(a.name).toLowerCase()));
+      const accounts = new Set(db.prepare("select name from accounts").all().map((a) => String(a.name)));
       const result = change(state, accounts);
       db.prepare("replace into state values(1,?)").run(JSON.stringify(state));
       db.exec("COMMIT");
@@ -32,14 +32,14 @@ function update(file, change) {
   }
 }
 
-const isDemoUser = (state, name) => !!state.demoUsers?.includes(name);
+const names = new Set(demoUsernames);
+const lowerNames = new Set(demoUsernames.map((n) => n.toLowerCase()));
 
 export function seedLocal(file = DEFAULT_FILE, now = Date.now()) {
   const data = dataset(now);
   return update(file, (state, accounts) => {
-    const names = new Set(data.users.map((u) => u.username));
-    const taken = [...state.users, ...accounts].filter(
-      (u) => !isDemoUser(state, u) && [...names].some((n) => n.toLowerCase() === u.toLowerCase()));
+    const seeded = state.items.some((x) => isDemoId(x.id));
+    const taken = [...accounts, ...(seeded ? [] : state.users)].filter((u) => lowerNames.has(u.toLowerCase()));
     if (taken.length) throw Error("These usernames belong to existing accounts: " + [...new Set(taken)].join(", "));
 
     const people = data.users.filter((u) => !u.voter);
@@ -52,13 +52,12 @@ export function seedLocal(file = DEFAULT_FILE, now = Date.now()) {
       ...data.interests.map((i) => event("interest", i, i.target, i.task)),
       ...people.map((u) => event("bio", { id: u.id, user: u.username, date: u.joined }, u.username, u.bio)),
       ...data.posts.filter((p) => p.accepted).map((p) =>
-        event("accepted", { id: p.accepted.replace(/.$/, "x"), user: p.item.user, date: now }, p.item.id, p.accepted)),
+        event("accepted", { id: demoId("accepted", p.key), user: p.item.user, date: data.comments.find((c) => c.id === p.accepted).date }, p.item.id, p.accepted)),
     ].sort((a, b) => b.date - a.date);
     // Replace earlier demo records by id and keep everything else.
     state.items = [...data.posts.map((p) => p.item), ...state.items.filter((x) => !isDemoId(x.id))].sort((a, b) => b.date - a.date);
     state.events = [...events, ...state.events.filter((e) => !isDemoId(e.id))];
-    state.users = [...state.users.filter((u) => !isDemoUser(state, u)), ...names];
-    state.demoUsers = [...names];
+    state.users = [...state.users.filter((u) => !names.has(u)), ...names];
     state.profiles = {
       ...state.profiles,
       ...Object.fromEntries(people.map((u) => [u.username, { name: u.name, avatar: `/avatars/${u.username}.webp` }])),
@@ -72,7 +71,9 @@ export function cleanLocal(file = DEFAULT_FILE) {
   return update(file, (state) => {
     const before = state.items.length;
     const gone = new Set([...state.items, ...state.events].map((x) => x.id).filter(isDemoId));
-    const names = new Set(state.demoUsers || []);
+    if (![...gone].length) return { posts: 0 };
+    // Votes and replies can hang off a visitor's comment on a demo post, so those comments go first.
+    for (const e of state.events) if (e.kind === "comment" && gone.has(e.target)) gone.add(e.id);
     state.items = state.items.filter((x) => !gone.has(x.id)).map((x) => {
       const [parent = "", ...extra] = [x.parent, ...split(x.extra)].filter((id) => id && !gone.has(id));
       return { ...x, parent, extra: extra.join(","), credit: gone.has(x.credit) ? "" : x.credit, maintainer: names.has(x.maintainer) ? "" : x.maintainer };
@@ -84,7 +85,6 @@ export function cleanLocal(file = DEFAULT_FILE) {
     state.events = state.events.filter((e) => !attached(e));
     state.users = state.users.filter((u) => !names.has(u));
     for (const name of names) delete state.profiles?.[name];
-    delete state.demoUsers;
     return { posts: before - state.items.length };
   });
 }

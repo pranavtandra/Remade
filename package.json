@@ -12,6 +12,12 @@
     "lint": "biome lint app lib proxy.ts --only=correctness/noUnreachable --only=suspicious/noDuplicateObjectKeys --only=correctness/noUnusedImports",
     "demo:reset": "node reset.mjs",
     "test:db": "node --test tests/db.test.mjs",
+    "test:demo": "node --test tests/demo.test.mjs",
+    "demo": "node demo/cli.mjs start",
+    "demo:seed": "node demo/cli.mjs seed",
+    "demo:clean": "node demo/cli.mjs clean",
+    "demo:supabase:seed": "node demo/cli.mjs supabase:seed",
+    "demo:supabase:clean": "node demo/cli.mjs supabase:clean",
     "test:qa": "node tests/run-qa.mjs"
   },
   "keywords": [],

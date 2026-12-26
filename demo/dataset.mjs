@@ -108,10 +108,12 @@ function buildComments(posts, now) {
   return list.sort((a, b) => a.date - b.date);
 }
 
+const names = Object.keys(people);
+const voters = Array.from({ length: VOTERS }, (_, i) => voterName(i));
+export const demoUsernames = [...names, ...voters];
+
 export function dataset(now = Date.now()) {
-  const names = Object.keys(people);
-  const voters = Array.from({ length: VOTERS }, (_, i) => voterName(i));
-  for (const u of [...names, ...voters]) if (!USERNAME_PATTERN.test(u)) invalid(`username ${u} is not allowed`);
+  for (const u of demoUsernames) if (!USERNAME_PATTERN.test(u)) invalid(`username ${u} is not allowed`);
   const users = [
     ...names.map((username, i) => {
       const [name, bio, location, interests, communities] = people[username];
@@ -142,7 +144,7 @@ export function dataset(now = Date.now()) {
   const postById = new Map(posts.map((p) => [p.item.id, p]));
   const commentVotes = comments.flatMap((c) => {
     const reach = Math.sqrt(postById.get(c.post).votes) * (c.parent ? 0.9 : 2.2);
-    const pool = shuffled([...names, ...voters].filter((u) => u !== c.user), "comment-vote", c.id);
+    const pool = shuffled(demoUsernames.filter((u) => u !== c.user), "comment-vote", c.id);
     return pool.slice(0, Math.floor(reach * chance("comment-reach", c.id) ** 2)).map((user) => ({
       id: demoId("comment-vote", c.id, user), user, target: c.id,
       date: Math.round(c.date + (now - c.date) * chance("comment-vote-time", c.id, user) ** 2),
