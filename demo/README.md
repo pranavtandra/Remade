@@ -19,7 +19,7 @@ Both use `demo.sqlite`, or the file named by `REMADE_LOCAL_DB`. Stop the app bef
 
 ## Built into the site
 
-`MOCK_POSTS` in `next.config.mjs` shows these posts on the site itself, next to anything real (`lib/server/mock.ts`). Nothing is stored in Supabase, so voting, commenting, following and messaging are refused on them. Members can save and remake them: `supabase/migrations/012_sample_links.sql` records the link from a member's own project to a sample. Sample posts and makers carry a small "Sample" badge. Delete that line and deploy to remove them. Do this before the site has real visitors: the posts carry no label.
+`MOCK_POSTS` in `next.config.mjs` shows these posts on the site itself, next to anything real (`lib/server/mock.ts`). Nothing is stored in Supabase, so voting, commenting, following and messaging are refused on them. Members can save and remake them: `supabase/migrations/012_sample_links.sql` records the link from a member's own project to a sample. Sample posts and makers carry a small "Sample" badge. Delete that line and deploy to remove them.
 
 ## Hosted demo
 

@@ -10,7 +10,7 @@ export type SampleLink = { child_id: string; sample_id: string; kind: string; po
 type Source = { parent_id: string; position: number };
 
 /** PostgREST's answer while migration 012 has not been applied. Everything else keeps working until then. */
-export const notInstalled = (e?: { code?: string } | null) => ["PGRST202", "PGRST205", "42P01", "42883"].includes(e?.code || "");
+const notInstalled = (e?: { code?: string } | null) => ["PGRST200", "PGRST202", "PGRST205", "42P01", "42883"].includes(e?.code || "");
 
 /** Rows of an optional query: none when the migration is missing, an error for any other failure. */
 async function rows<T>(query: PromiseLike<{ data: unknown; error: { code?: string } | null }>): Promise<T[] | undefined> {
@@ -44,10 +44,9 @@ export function creditSamples(item: Item, sources: Source[], links: SampleLink[]
 }
 
 /** Members' published projects that were remade from a sample, newest first. */
-export async function remadeFromSamples(sb: SupabaseClient, samples?: string[]): Promise<string[]> {
-  let query = sb.from("sample_links").select("child_id,project:projects!inner(visibility)")
-    .eq("project.visibility", "published").neq("kind", "credit").order("created_at", { ascending: false }).limit(300);
-  if (samples) query = query.in("sample_id", samples);
+export async function remadeFromSamples(sb: SupabaseClient): Promise<string[]> {
+  const query = sb.from("sample_links").select("child_id,project:projects!inner(visibility)")
+    .eq("project.visibility", "published").neq("kind", "credit").order("created_at", { ascending: false }).limit(300).retry(false);
   return [...new Set((await rows<{ child_id: string }>(query) || []).map((r) => r.child_id))];
 }
 

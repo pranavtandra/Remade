@@ -567,3 +567,14 @@ test("new accounts cannot take a sample maker's name", async () => {
   const id = await signUp("nettle@example.com", { username: "nettle" });
   assert.match((await admin("select username from public.profiles where id=$1", [id]))[0].username, /^maker_/);
 });
+
+test("a member cannot rename to a sample maker, but one who had the name keeps it", async () => {
+  const rename = (name) => as(bob, ({ q }) => q("update public.profiles set username = $1 where id = $2", [name, bob]));
+  const [{ username }] = await admin("select username from public.profiles where id = $1", [bob]);
+  await denied(rename("nettle"));
+  await denied(rename("Priya.Builds"));
+  await admin("update public.profiles set username = 'nettle' where id = $1", [bob]);
+  await as(bob, ({ q }) => q("update public.profiles set username = 'Nettle', bio = 'Still me' where id = $1", [bob]));
+  await rename(username);
+  await denied(rename("nettle"));
+});

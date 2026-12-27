@@ -465,6 +465,52 @@ test("journeys", { concurrency: 4 }, async (t) => {
     await helper.waitForFunction(() => Math.abs(document.querySelector("#lineage").getBoundingClientRect().top) < 150);
   }),
 
+  journey("a retry opens the same post, but a changed one is never dropped", async (t) => {
+    const page = await open(t, "ezra");
+    const shot = (n) => "data:image/webp;base64," + readFileSync(new URL(`../public/${n}.webp`, import.meta.url)).toString("base64");
+    const build = { parent: hardwareSample.id, change: "Quieter", photos: [shot(1)], hours: "1.5", steps: "Cut" };
+    const first = await project(page, "Ezra's fan", build);
+    assert.equal(await project(page, "Ezra's fan", build), first);
+    const others = [{ steps: "Cut\nSand" }, { photos: [shot(10)] }, { photos: [] }, { license: "Feedback wanted" }, { hours: "2" }, { parent: NAS.id }, { parent: "", change: "Quieter" }];
+    const ids = [first];
+    for (const extra of others) ids.push(await project(page, "Ezra's fan", { ...build, ...extra }));
+    assert.equal(new Set(ids).size, ids.length, "every change makes its own post");
+    // Longer than a request address allows.
+    const long = { summary: "\u4fee\u7406".repeat(2900), change: "\u6539".repeat(5000), parent: NAS.id };
+    const saved = await project(page, "Long", long);
+    assert.equal(await project(page, "Long", long), saved);
+
+    // The reply to a publish is lost; the member corrects the steps and publishes again.
+    await page.goto("/new?community=hardware");
+    await describe(page, "Ezra's lamp");
+    let lost = 0;
+    await page.route("**/api", async (route) => {
+      if (lost || !/"action":"publish"/.test(route.request().postData() || "")) return route.continue();
+      lost++;
+      await route.fetch();
+      await route.abort();
+    });
+    await page.getByRole("button", { name: "Publish" }).click();
+    await page.getByText(/Not published/).waitFor();
+    await page.getByLabel("Description *").fill("A corrected description.");
+    await page.getByRole("button", { name: "Publish" }).click();
+    await page.waitForURL(/\/matches\//);
+    await page.goto("/build/" + page.url().split("/").pop());
+    await page.locator(".body", { hasText: "A corrected description." }).waitFor();
+  }),
+
+  journey("a project started from a sample discussion can become a discussion", async (t) => {
+    const page = await open(t, "faye");
+    const topic = samples.find((p) => p.item.topic && p.item.community === "hardware").item;
+    await page.goto("/create/hardware?credit=" + topic.id);
+    await page.getByLabel("Title *").waitFor();
+    await page.getByLabel("Post type").selectOption("Question");
+    await page.getByLabel("Title *").fill("Faye's question");
+    await page.getByLabel("Description *").fill("Would this work with cork?");
+    await page.getByRole("button", { name: "Publish" }).click();
+    await page.getByRole("heading", { name: "Faye's question" }).waitFor();
+  }),
+
   journey("every page fits common screens without sideways scrolling", async (t) => {
     const page = await open(t, "zoe");
     const id = await project(page, "Zoe's unbreakablyLongProjectTitle" + "x".repeat(60), { parent: hardwareSample.id, change: "Longer" });

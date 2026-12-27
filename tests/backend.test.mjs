@@ -442,3 +442,28 @@ test("recommendations recheck published visibility, refresh edits and omit long 
   assert.deepEqual(await (await post({recommend:{title:"Piano tuner"}})).json(),[]);
   assert.ok(calls.filter(r=>r.table==="projects").every(r=>r.params.get("visibility")==="eq.published" && r.params.get("kind")==="eq.project"));
 });
+
+test("a failing or missing sample lookup never takes a feed down", async (t) => {
+  mock.method(console, "error", () => {});
+  t.after(() => mock.restoreAll());
+  const failures = [[503, "XX000"], [400, "PGRST200"], [404, "PGRST205"], [404, "42P01"]];
+  for (const [status, code] of failures) {
+    scenario(t, ({ table, params }) => {
+      if (table === "sample_links") return Response.json({ code, message: "internal-test-detail" }, { status });
+      if (table === "feed") return [{ id, total: 1 }];
+      if (table === "projects" && params.has("id")) return [{ id, visibility: "published", kind: "project" }];
+    });
+    const response = await post({ path: "/" });
+    assert.equal(response.status, 200, code);
+    assert.deepEqual((await response.json()).items.map((x) => x.id), [id]);
+  }
+});
+
+test("a repeated submission is recognised without putting its text in the address", async (t) => {
+  const calls = scenario(t, ({ table }) => (table === "save_project" ? id : undefined));
+  const item = { ...blank, title: "Project", summary: "\u4fee".repeat(5000), materials: "Fan", source: "Desk", original: "Cooler", use: "Vent" };
+  assert.equal((await post({ action: "publish", item })).status, 200);
+  const lookup = calls.find((r) => r.table === "projects" && r.params.has("created_at"));
+  assert.ok(lookup.params.toString().length < 1000);
+  assert.ok(calls.some((r) => r.table === "save_project"));
+});

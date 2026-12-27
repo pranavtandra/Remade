@@ -48,9 +48,19 @@ class View {
   /** Adds the sample sources of the projects loaded so far. */
   async credit() {
     const sources = this.uncredited;
-    this.uncredited = new Map();
     const links = Map.groupBy(await sampleLinks(this.sb, [...sources.keys()]), (l) => l.child_id);
+    // Only now, so that a failed lookup can be tried again.
+    this.uncredited = new Map();
     for (const [id, list] of links) creditSamples(this.items.get(id)!, sources.get(id)!, list);
+  }
+  /** Loads members' remakes of samples, which the samples' cards count. An extra: the page works without them. */
+  sampleRemakes() {
+    return optionalList("remakes of samples", async () => {
+      const ids = await remadeFromSamples(this.sb);
+      await this.load(ids);
+      await this.credit();
+      return ids;
+    }, []);
   }
   event(kind: string, user: string, target: string, body = "", ref = "", date = 0, id: string = randomUUID()) {
     this.events.push({ id, kind, user, target, body, ref, date });
@@ -150,9 +160,7 @@ async function board(view: View, path: string): Promise<BoardMeta> {
 
   // Lineage around the shown posts (sources, remakes, siblings) for the remake panels.
   const rels = await relationsAround(view, shown);
-  const remade = await remadeFromSamples(view.sb);
-  await view.load(remade);
-  await view.credit();
+  const remade = await view.sampleRemakes();
   const remakes: Record<string, number> = {};
   for (const r of rels) if (shown.includes(r.parent_id)) remakes[r.parent_id] = (remakes[r.parent_id] || 0) + 1;
 
@@ -457,8 +465,9 @@ export async function buildView(ctx: Ctx, path: string): Promise<Data> {
   else if (page === "new" || page === "create" || (page === "workshop" && id === "create")) await sources(view, url.searchParams, false);
   else if (["workshop", "materials", "impact"].includes(page)) await listing(view, page, id);
   // Sample cards on these pages show how many members remade them. Feeds load the same in board().
-  if (["profile", "collections", "inventory", "discover", "materials"].includes(page)) await view.load(await remadeFromSamples(ctx.sb));
-  await view.credit();
+  if (["profile", "collections", "inventory", "discover", "materials"].includes(page)) await view.sampleRemakes();
+  // A feed can do without attribution for a moment; a project page must not leave it out.
+  if (!meta) await view.credit();
 
   const items = view.list();
   const usernames = uniq([...view.users, ...items.map((x) => x.maintainer)].filter(Boolean));

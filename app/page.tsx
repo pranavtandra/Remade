@@ -1,5 +1,5 @@
 "use client";
-import {Reaction,Author,MessageLink,SampleBadge,isSampleMaker,toast} from './social'
+import {Reaction,Author,MessageLink,SampleBadge,sampleRefusal,toast} from './social'
 import Board,{Post,Empty,Labels,} from './board'
 import Profile from './profile'
 import Shell from './shell'
@@ -7,7 +7,7 @@ import {Inbox,Notifications} from './inbox'
 import Project,{Matches,Facts} from './project'
 import {Thumbnail} from './art'
 
-import { allowed, isSample, sampleNote, software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
+import { allowed, isSample, software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
 import { safeNext } from "../lib/redirect";
 import { SignIn, SignUp, ForgotPassword, ResetPassword, ProfileForm, AccountSettings, signOut, type ProfileInput } from "./auth";
 import { createClient } from "../lib/supabase/client";
@@ -157,8 +157,7 @@ export default function Page() {
   }
   function act(kind: string, target: string, body = "", ref = "") {
     // Samples explain themselves before anyone is asked to sign in for something they cannot do.
-    const refusal = isSample(target) && kind !== "save" ? sampleNote.post
-      : ["follow", "message", "quiet", "block"].includes(kind) && isSampleMaker(target) ? sampleNote.maker : "";
+    const refusal = sampleRefusal(kind, target);
     if (refusal) return void toast(refusal);
     if (!me) {
       // Come back to the same feed position after signing in.
@@ -507,8 +506,9 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               </label>
             ) : (
               <small>
-                Type your materials to match them. Photo matching isn’t
-                available on this site.
+                {data?.vision
+                  ? "Type your materials, or sign in to identify them from a photo."
+                  : "Type your materials to match them. Photo matching isn’t available on this site."}
               </small>
             )}
             {identifying && <p role="status">Identifying materials…</p>}

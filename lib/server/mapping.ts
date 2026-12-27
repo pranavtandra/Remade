@@ -211,7 +211,7 @@ export function friendlyError(e: { code?: string; message?: string } | null | un
   if (!e) return fallback;
   const msg = e.message || "";
   // The database is missing a migration, e.g. 012_sample_links.sql.
-  if (e.code === "PGRST202" || e.code === "PGRST205") return "This isn't switched on for this site yet.";
+  if (["PGRST202", "PGRST205", "42P01"].includes(e.code || "")) return "This isn't switched on for this site yet.";
   if (e.code === "23505") return "That was already done.";
   if (e.code === "42501" && /row-level security|permission denied/i.test(msg)) return "You don't have permission to do that.";
   if (/row-level security/i.test(msg)) return "You don't have permission to do that.";

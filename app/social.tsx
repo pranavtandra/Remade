@@ -32,6 +32,9 @@ export function Author({user}:{user:string}){return <a className="person" href={
 /* ---------- Samples: fictional posts and makers built into the site ---------- */
 /** Whether this maker is fictional. Known from the server's member lookup, so a real account is never marked. */
 export const isSampleMaker=(user:string)=>!!profileRegistry[user]?.sample
+/** Why an action aimed at a sample is off, or '' when it may go ahead. The server decides again (lib/server/mock.ts). */
+export const sampleRefusal=(kind:string,target:string)=>isSample(target)&&kind!=='save'?sampleNote.post
+  :['follow','message','quiet','block'].includes(kind)&&isSampleMaker(target)?sampleNote.maker:''
 export function SampleBadge(){return <span className="sample-badge" title="Fictional example that comes with Remade">Sample</span>}
 /** Props for a control that a sample keeps visible but cannot offer: it says why instead of acting. */
 export const refuse=(why:string)=>({'aria-disabled':true,title:why,onClick:()=>toast(why)}) as const
@@ -97,7 +100,7 @@ return <dialog ref={ref} aria-label={title} onCancel={close} onClick={e=>{if(e.t
 /** Upvote, Save or Follow toggle. `label` adds the visible word next to the save icon (feed rows). */
 export function Reaction({a,id,kind='vote',count=0,label}:{a:Actions,id:string,kind?:string,count?:number,label?:boolean}){
 let [busy,B]=useState(false),selected=a.has(kind,id),active=busy?!selected:selected,n=count+Number(active)-Number(selected)
-const off=kind==='vote'&&isSample(id)?sampleNote.post:kind==='follow'&&isSampleMaker(id)?sampleNote.maker:''
+const off=sampleRefusal(kind,id)
 return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}} {...(off?refuse(off):{})}>{kind==='vote'?<><ArrowUp aria-hidden="true"/><span title={n>=1000?n.toLocaleString('en'):undefined}>{formatCount(n)}</span></>:kind==='save'?<><Bookmark aria-hidden="true" fill={active?'currentColor':'none'}/>{label&&<span>{active?'Saved':'Save'}</span>}</>:active?'Following':'Follow'}</button>}
 
 /** Share a URL: the native share sheet on touch devices, otherwise copy it. */

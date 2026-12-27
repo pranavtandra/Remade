@@ -67,7 +67,7 @@ export function sampleFamily(ids: string[]) {
   const samples = ids.filter((id) => samplePost(id));
   return samples.length ? family(mock().items, samples).map((x) => x.id) : [];
 }
-export const isSampleMaker = (name: string) => mock().users.some((u) => u.toLowerCase() === name.toLowerCase());
+export const isSampleName = (name: string) => mock().users.some((u) => u.toLowerCase() === name.toLowerCase());
 
 /** The mock posts a page other than a feed shows, besides the ones its real posts credit. */
 function pageItems(items: Item[], url: URL, view: Data): Item[] {
@@ -82,7 +82,7 @@ function pageItems(items: Item[], url: URL, view: Data): Item[] {
   if (page === "collections") return items.filter((x) => saved.has(x.id));
   if (page === "profile") {
     const mine = (id || view.me).toLowerCase() === view.me.toLowerCase();
-    return items.filter((x) => (mine ? saved.has(x.id) : isSample(view, id) && x.user.toLowerCase() === id.toLowerCase()));
+    return items.filter((x) => (mine ? saved.has(x.id) : isUnclaimedSample(view, id) && x.user.toLowerCase() === id.toLowerCase()));
   }
   if (page === "combine") return items.filter((x) => allowed(x));
   if (page === "workshop" && !id) return items.filter((x) => x.topic);
@@ -93,8 +93,8 @@ function pageItems(items: Item[], url: URL, view: Data): Item[] {
 }
 
 /** Whether a name belongs to a sample maker and no member has it. A real profile always wins. */
-const isSample = (view: Data, name: string) =>
-  isSampleMaker(name) && !view.users.some((u) => u.toLowerCase() === name.toLowerCase());
+const isUnclaimedSample = (view: Data, name: string) =>
+  isSampleName(name) && !view.users.some((u) => u.toLowerCase() === name.toLowerCase());
 
 /** Adds the mock posts to a feed: each side is already filtered, so they only need ranking together. */
 function mergeBoard(view: Data, real: BoardMeta, source: Mock, path: string) {
@@ -150,7 +150,7 @@ export function withMockPosts(view: Data, path: string): Data {
   const [, page, rawName = ""] = url.pathname.split("/");
   const name = safeDecode(rawName);
   // The inbox needs to know a sample maker too, to explain why there is no conversation.
-  const person = ["profile", "messages"].includes(page) && isSample(view, name)
+  const person = ["profile", "messages"].includes(page) && isUnclaimedSample(view, name)
     ? source.users.find((u) => u.toLowerCase() === name.toLowerCase()) : undefined;
   // Votes are sent as counts. Discussion is only sent with the post it belongs to.
   const events = source.events.filter((e) =>

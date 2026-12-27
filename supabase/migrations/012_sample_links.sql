@@ -1,6 +1,6 @@
 -- Remade · part 10: links to the built-in sample projects.
--- Non-destructive: adds two tables and four functions. username_available() also reserves the sample
--- makers' names for new accounts; existing accounts, rows and policies are untouched.
+-- Non-destructive: adds two tables, their policies and triggers, and helper functions. The sample makers'
+-- names become reserved, but an account that already has one keeps it. Existing rows are untouched.
 --
 -- The sample posts ship with the app (lib/server/mock.ts), so they have no row in public.projects and
 -- project_relationships cannot reference them. A remake of one is an ordinary project owned by its
@@ -146,7 +146,7 @@ grant execute on function public.lineage_family(uuid[]) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------
 -- The sample makers' names (demo/content/people.mjs; tests/db.test.mjs keeps the lists equal). A new
--- account cannot take one, so a real member is never mistaken for a sample.
+-- account cannot take one and nobody can rename to one, so a real member is never mistaken for a sample.
 -- ---------------------------------------------------------------------------------------------------
 create or replace function public.is_sample_username(name text) returns boolean
 language sql immutable set search_path = '' as $$
@@ -164,6 +164,22 @@ language sql stable set search_path = '' as $$
      and not public.is_sample_username(name)
      and not exists (select 1 from public.profiles p where lower(p.username) = lower(name))
 $$;
+
+-- username_available() is what sign-up and the profile form ask. Members can also update their own row
+-- directly, so the rule is enforced here too. Admin writes (no signed-in user), such as demo seeding, pass.
+create or replace function public.profiles_sample_name_guard() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if auth.uid() is not null and lower(new.username) is distinct from lower(old.username)
+     and public.is_sample_username(new.username) then
+    raise exception 'That username is taken or reserved.' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.profiles_sample_name_guard() from public, anon, authenticated;
+drop trigger if exists profiles_sample_name_guard on public.profiles;
+create trigger profiles_sample_name_guard before update of username on public.profiles
+  for each row execute function public.profiles_sample_name_guard();
 
 -- PostgREST picks up the new tables and functions without a restart.
 notify pgrst, 'reload schema';
