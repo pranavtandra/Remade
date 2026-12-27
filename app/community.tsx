@@ -9,7 +9,10 @@ import {
   software,
   parents,
   impact,
+  isSample,
+  sampleNote,
 } from "./model";
+import { MessageLink, SampleBadge, isClosed, refuse } from "./social";
 export function Badge({ x }: { x: Item }) {
   return (
     <a className={"badge " + x.community} href={"/" + x.community}>
@@ -43,10 +46,12 @@ export function Explanation({ a, b }: { a: Item; b: Item }) {
 export function CombinePage({
   items,
   start,
+  me,
   auth,
 }: {
   items: Item[];
   start: string[];
+  me: string;
   auth: (p: string) => string;
 }) {
   let [ids, I] = useState(start),
@@ -67,14 +72,14 @@ export function CombinePage({
           .filter((x) => allowed(x) && !ids.includes(x.id))
           .map((x) => (
             <option key={x.id} value={x.id}>
-              {x.title} · m/{x.community}
+              {x.title} · m/{x.community}{isSample(x.id) ? " · Sample" : ""}
             </option>
           ))}
       </select>
       <div className="compare">
         {projects.map((x) => (
           <div key={x.id} className="panel">
-            <Badge x={x} />
+            <Badge x={x} />{isSample(x.id) && <SampleBadge />}
             {x.photos[0] && (
               <img className="sourcePhoto" src={x.photos[0]} alt={x.title} />
             )}
@@ -86,9 +91,9 @@ export function CombinePage({
             <p>
               {x.specs} {x.requirements} · {x.license}
             </p>
-            <a href={auth("/messages/" + x.user + "?ref=" + x.id)}>
+            <MessageLink a={{ me, auth }} user={x.user} about={x.id} sample={isClosed(x.id)}>
               Message @{x.user}
-            </a>{" "}
+            </MessageLink>{" "}
             <button onClick={() => I(ids.filter((i) => i !== x.id))}>
               Remove
             </button>
@@ -135,6 +140,7 @@ export function Adoption({
   auth: (p: string) => string;
 }) {
   let [open, O] = useState(false),
+    [sending, S] = useState(false),
     apps = d.events.filter(
       (e) => e.kind === "application" && e.target === x.id && !e.ref,
     );
@@ -185,8 +191,9 @@ export function Adoption({
       <button
         className="btn"
         onClick={() =>
-          d.me ? O(!open) : location.assign(auth("/build/" + x.id))
+          d.me ? O(!open) : location.assign(auth("/build/" + x.id + "#adoption"))
         }
+        {...(isClosed(x.id) ? refuse(sampleNote.post) : {})}
       >
         Request Adoption
       </button>
@@ -194,6 +201,8 @@ export function Adoption({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (sending) return;
+            S(true);
             await send({
               action: "adopt",
               target: x.id,
@@ -201,6 +210,7 @@ export function Adoption({
                 .map(([k, v]) => k + " · " + String(v).trim())
                 .join("\n"),
             });
+            S(false);
           }}
         >
           <p>
@@ -220,7 +230,7 @@ export function Adoption({
               <input required pattern={".*\\S.*"} title="Enter a non-blank value" name={k} maxLength={500} />
             </label>
           ))}
-          <button className="primary">Submit request</button>
+          <button className="primary" disabled={sending}>{sending ? "Sending…" : "Submit request"}</button>
         </form>
       )}
     </>

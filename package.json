@@ -18,7 +18,8 @@
     "demo:clean": "node demo/cli.mjs clean",
     "demo:supabase:seed": "node demo/cli.mjs supabase:seed",
     "demo:supabase:clean": "node demo/cli.mjs supabase:clean",
-    "test:qa": "node tests/run-qa.mjs"
+    "test:qa": "node tests/run-qa.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs"
   },
   "keywords": [],
   "author": "",

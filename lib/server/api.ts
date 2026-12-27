@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { repository } from "../../app/github";
 import { identify } from "../../app/identify";
 import type { Viewer } from "../../app/model";
-import { mockReplies, targetsMock, withMockPosts, withMockSuggestions } from "./mock";
+import { mockReplies, sampleRefusal, withMockPosts, withMockSuggestions } from "./mock";
 import { oauthProviders, trustedAvatar } from "../supabase/env";
 import { isAuthOutage } from "../errors";
 import { unavailable } from "../supabase/runtime";
@@ -64,7 +64,8 @@ export async function handleSupabase(p: Record<string, unknown>) {
   let path = typeof p.path === "string" ? p.path : typeof p.board === "string" ? p.board : "/";
   if (!path.startsWith("/") || path.startsWith("//")) path = "/";
   if (action) {
-    if (viewer && targetsMock(p)) return error("That isn't available for this post or maker.");
+    const refusal = viewer && sampleRefusal(p);
+    if (refusal) return error(refusal);
     try {
       const next = await mutate(ctx, p);
       if (action === "analyze") return Response.json({ ok: true });

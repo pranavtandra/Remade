@@ -141,12 +141,13 @@ export const seedSupabase = (query, { now = Date.now(), ...target } = {}) => tra
   await insert(query, "auth.users", data.users.map((u) => Object.fromEntries(Object.entries({
     id: u.id, instance_id: ZERO, aud: "authenticated", role: "authenticated", email: u.email, encrypted_password: "",
     email_confirmed_at: iso(u.joined), confirmation_token: "", recovery_token: "", email_change: "", email_change_token_new: "",
-    raw_user_meta_data: { username: u.username, display_name: u.name, demo: true },
+    // New accounts cannot take a sample maker's name, so the real one is set below.
+    raw_user_meta_data: { username: "demo_" + u.id.slice(-12), display_name: u.name, demo: true },
     raw_app_meta_data: { provider: "email", providers: ["email"], demo: true }, created_at: iso(u.joined), updated_at: iso(u.joined),
   }).filter(([column]) => available.has(column)))));
-  await query(`update public.profiles p set display_name = u.name, bio = u.bio, location = u.location, onboarded = true, created_at = u.joined,
+  await query(`update public.profiles p set username = u.username, display_name = u.name, bio = u.bio, location = u.location, onboarded = true, created_at = u.joined,
       interests = array(select jsonb_array_elements_text(u.interests)), communities = array(select jsonb_array_elements_text(u.communities))
-    from jsonb_to_recordset($1::text::jsonb) as u(id uuid, name text, bio text, location text, joined timestamptz, interests jsonb, communities jsonb)
+    from jsonb_to_recordset($1::text::jsonb) as u(id uuid, username text, name text, bio text, location text, joined timestamptz, interests jsonb, communities jsonb)
     where p.id = u.id`, [JSON.stringify(data.users.map((u) => ({ ...u, joined: iso(u.joined) })))]);
   // Demo accounts opt out of every notification, using the same preference a member would set.
   await query(`update public.user_preferences set muted_notification_types = array['upvoted','commented','replied','mentioned','message','followed','remade','adoption','accepted','interest']

@@ -261,7 +261,7 @@ export type Viewer = {
 /** Present when real accounts are enabled. `providers` lists the OAuth logins configured for sign-in. */
 export type AuthInfo = { mode: "supabase"; providers: string[]; viewer?: Viewer };
 /** Public display details for members shown on a page. */
-export type PublicProfile = { name: string; avatar: string };
+export type PublicProfile = { name: string; avatar: string; /** A fictional maker of the built-in samples, not a member. */ sample?: boolean };
 export type Data = {board?:BoardMeta;
   auth?: AuthInfo;
   /** Server-computed counts keyed "kind:target" (e.g. "vote:<id>", "follow:<username>"). */
@@ -388,6 +388,13 @@ export function remaining(quantity: number, uses: EventRow[]) {
 
 export const parents = (x: Pick<Item, "parent" | "extra">) =>
   [x.parent, ...split(x.extra)].filter(Boolean);
+/** Whether an id belongs to a sample post or comment. Members' ids are UUID version 4; only samples have this form (demo/dataset.mjs). */
+export const isSample = (id: string) => /^dec0de00-[0-9a-f]{4}-8/.test(id);
+/** Why something is unavailable on a sample. Shown by the interface and returned by the API. */
+export const sampleNote = {
+  post: "This is a sample post, so voting and commenting are off. You can still save it, and remake projects.",
+  maker: "This is a demonstration profile, not a real member, so it can't be messaged or followed.",
+};
 export const software = (x: Pick<Item, "community">) => x.community === "software";
 export const allowed = (x: Pick<Item, "topic" | "license" | "permission">) =>
   !x.topic && x.license !== "No remakes" && x.permission === "Allowed";

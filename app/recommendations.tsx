@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Result } from "../lib/matching/rank";
-import { allowed, messageHref, type Item } from "./model";
-import type { Actions } from "./social";
+import { allowed, isSample, type Item } from "./model";
+import { MessageLink, SampleBadge, isClosed, type Actions } from "./social";
 export function Recommendations({
   project,
   draft,
@@ -93,6 +93,7 @@ export function Recommendations({
               {r.kind === "Similar" &&
                 project &&
                 " · " + Math.round(r.value * 100) + "% similarity · " + r.label}
+              {isSample(r.id) && <SampleBadge />}
             </small>
             <a className="matchtitle" href={url} target={target} rel="noopener">
               {r.title}
@@ -118,23 +119,16 @@ export function Recommendations({
                 <a href={"/compare/" + project.id + "?q=" + r.id}>Compare</a>
               )}
               {actions &&
-                (project || r.kind === "Collaborate") &&
-                actions.me !== r.user && (
+                (project || r.kind === "Collaborate") && (
                   <>
-                    <a
-                      href={actions.auth(
-                        messageHref(r.user, project?.id || r.id),
-                      )}
-                    >
+                    <MessageLink a={actions} user={r.user} about={project?.id || r.id} sample={isClosed(r.id)}>
                       Message
-                    </a>
-                    <a
-                      href={actions.auth(
-                        messageHref(r.user, project?.id || r.id, true),
-                      )}
-                    >
-                      Collaborate
-                    </a>
+                    </MessageLink>
+                    {!isClosed(r.id) && (
+                      <MessageLink a={actions} user={r.user} about={project?.id || r.id} proposal>
+                        Collaborate
+                      </MessageLink>
+                    )}
                   </>
                 )}
               {project && allowed(project) && r.remake && (

@@ -99,6 +99,7 @@ body {
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3 { color: var(--text); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
 h1 { font-size: 26px; margin: 4px 0 16px; }
+.figure { font-size: 26px; margin: 4px 0 16px; color: var(--text); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
 h2 { font-size: 20px; margin: 20px 0 10px; }
 h3 { font-size: 16px; margin: 16px 0 8px; }
 p { color: var(--text-2); white-space: pre-line; }
@@ -266,7 +267,7 @@ body.light .suggestions, body.light .dropdown { background: var(--bg); box-shado
 @keyframes fade { from { opacity: 0; } }
 
 /* ---------- Toast ---------- */
-.toast { position: fixed; left: 50%; bottom: 24px; z-index: 80; transform: translateX(-50%); padding: 10px 16px; border-radius: var(--radius); background: var(--btn); color: var(--btn-text); font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 160ms; }
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 80; transform: translateX(-50%); padding: 10px 16px; border-radius: var(--radius); background: var(--btn); color: var(--btn-text); font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 160ms; width: max-content; max-width: min(460px, calc(100vw - 32px)); text-align: center; }
 .toast[data-open] { opacity: 1; }
 
 /* ---------- Dialogs ---------- */
@@ -392,6 +393,12 @@ button.icon[aria-pressed=true] { background: var(--selected); }
 .reaction.vote[aria-pressed=true] svg { stroke-width: 2.8; }
 .reaction:active { opacity: .75; }
 .draft-badge { font: 600 11px/1.6 var(--mono); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--warn); color: var(--warn); align-self: center; }
+/* Fictional content that ships with the site: quieter than the Draft badge, the same shape. */
+.sample-badge { display: inline-block; flex: none; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--strong); border-radius: 4px; font: 600 11px/1.5 var(--mono); color: var(--text-2); text-decoration: none; white-space: nowrap; vertical-align: 1px; }
+.credit > .sample-badge, .meta > .sample-badge { margin-left: 0; align-self: center; }
+.btn[aria-disabled=true], .follow[aria-disabled=true], .interact > button[aria-disabled=true], .matchactions button[aria-disabled=true] { opacity: .6; cursor: default; }
+.sample-note { margin: 12px 0; font-size: 14px; }
+.sample-note a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .hidden-post { padding: 14px 18px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--muted); font-size: 14px; }
 .posts.grid .hidden-post { border: 0; background: none; padding: 0; }
 
@@ -436,7 +443,9 @@ button.icon[aria-pressed=true] { background: var(--selected); }
 .load:hover { color: var(--text); }
 .blank { padding: 40px 20px; text-align: center; color: var(--text-2); }
 .blank p { margin: 6px 0; }
-.blank a { text-decoration: underline; text-underline-offset: 3px; color: var(--text); }
+.blank a:not(.btn, .primary) { text-decoration: underline; text-underline-offset: 3px; color: var(--text); }
+.blank .row { justify-content: center; margin-top: 14px; }
+.blank h1, .blank h2 { font-size: 20px; }
 
 /* ---------- Discovery sidebar ---------- */
 .discovery { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 22px 32px 26px; border-left: 1px solid var(--border); }
@@ -499,6 +508,7 @@ img.avatar { background: var(--surface); }
 .credit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); min-height: 28px; }
 .credit time { color: var(--muted); }
 .credit .more { margin-left: auto; color: var(--text-2); }
+@media (max-width: 480px) { .detail > .credit { position: relative; padding-right: 36px; } .detail > .credit > .more { position: absolute; top: 0; right: 0; } }
 .credit .follow, .reaction.follow { min-height: 28px; padding: 3px 12px; border: 1px solid var(--strong); border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text); }
 .reaction.follow[aria-pressed=true] { background: var(--selected); border-color: var(--selected); }
 .badge, .community { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 600; color: var(--text); }

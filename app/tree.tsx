@@ -1,7 +1,8 @@
 import {Thumbnail} from "./art"
 import { ReactFlow, Controls, Background, MiniMap } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { type Item, parents, software, impact } from "./model";
+import { type Item, isSample, parents, software, impact } from "./model";
+import { SampleBadge } from "./social";
 import { useState } from "react";
 import { Cpu, Code2, Combine } from "lucide-react";
 export default function Tree({ items, b }: { items: Item[]; b: Item }) {
@@ -59,7 +60,7 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
               {x.community}
               <br />
               <div className="nodeThumb"><Thumbnail x={x}/></div><strong>{x.title.slice(0,52)}</strong>
-              <br />@{x.user}
+              <br />@{x.user}{isSample(x.id) && <SampleBadge />}
               <br />
               {x.change.slice(0, 52)}
               <br />
@@ -111,7 +112,7 @@ export default function Tree({ items, b }: { items: Item[]; b: Item }) {
         ))}
         <span className="legend"><i className="software"/>Software <i className="hardware"/>Hardware <i className="combined"/>Combined</span>
       </div>
-      <div className="nodepreview" aria-live="polite"><b><a href={"/build/"+selected.id}>{selected.title} ↗</a></b> <a className="note" href={"/profile/"+selected.user}>@{selected.user}</a><p>{selected.change || selected.summary}</p>{selected.id !== b.id && (
+      <div className="nodepreview" aria-live="polite"><b><a href={"/build/"+selected.id}>{selected.title} ↗</a></b> <a className="note" href={"/profile/"+selected.user}>@{selected.user}</a>{isSample(selected.id) && <SampleBadge />}<p>{selected.change || selected.summary}</p>{selected.id !== b.id && (
         <a href={"/compare/" + b.id + "?q=" + selected.id}>
           Compare with {selected.title} →
         </a>

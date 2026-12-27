@@ -4,7 +4,7 @@ Remade runs in one of two modes:
 
 | Mode | When | Data |
 | --- | --- | --- |
-| **Supabase** | `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set | Real accounts (Supabase Auth) and the normalized Postgres schema in `supabase/migrations/003…010` |
+| **Supabase** | `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set | Real accounts (Supabase Auth) and the normalized Postgres schema in `supabase/migrations/003…012` |
 | **Demo** | Local development only, with ENABLE_DEMO_MODE=true and all Supabase settings empty | Local SQLite with fictional seed data. Dev seed data never enters Supabase. |
 
 The app never uses the service-role key. Every database call runs as the signed-in member (or anonymously) and is checked by Row Level Security.
@@ -37,7 +37,7 @@ Local development uses the same settings in .env.local. HTTP is permitted only f
 
 ## 2. Apply the database migrations
 
-Migrations are plain, additive SQL files. Apply them in filename order: `001`, `002`, then `003` through `010`. None of them drops or resets data.
+Migrations are plain, additive SQL files. Apply them in filename order: `001`, `002`, then `003` through `012`. None of them drops or resets data.
 
 **Option A – Supabase CLI** (recommended):
 
@@ -68,6 +68,8 @@ What the migrations create:
 | `008_storage_realtime` | `avatars` and `project-images` buckets with own-folder policies, and Realtime for messages and notifications |
 | `009_feed_search` | The `feed` ranking/search function, popular tags, project family, and match candidates |
 | `010_discovery` | `trending_topics`: top project tags per range (today, week, month, all time) for the Trending topics panel |
+| `011_related_state` | Consistency rules for accepted answers, inventory use and other related rows |
+| `012_sample_links` | Lets members remake, credit and save the built-in sample posts, which have no row of their own: `sample_links` (written only by the project's creator, visible wherever the project is), `sample_bookmarks` (private), `save_remake`, `lineage_family`, and sample makers' names reserved. Apply it before deploying the matching code; without it the site works, but those three actions say they are not switched on yet |
 
 After applying them, check **Database → Tables**: every table should show **RLS enabled**.
 

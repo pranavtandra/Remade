@@ -3,13 +3,15 @@
  * session: identity comes from the verified JWT (never from the request body), and RLS, column grants and
  * database triggers enforce ownership, visibility and integrity. Validation here exists for clear messages.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import { blank, isGithubRepo, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
+import { allowed, blank, isGithubRepo, isNoticeType, safeDecode, USERNAME_PATTERN, isSample, lines, parents, reportReasons, sampleNote, software, split, threadKey, type Item } from "../../app/model";
 import { supabaseUrl } from "../supabase/env";
 import { bestEffort } from "../errors";
 import { friendlyError, isUuid, relationshipKind, splitStepTarget, toColumns } from "./mapping";
+import { isSampleName, samplePost } from "./mock";
+import { sampleLinks } from "./samples";
 import type { Ctx } from "./views";
 
 export class UserError extends Error {}
@@ -57,15 +59,19 @@ function validate(b: Item, publish: boolean) {
     fail("Provide a title, description and complete reuse details with valid numbers.");
 }
 
+const dataImage = (photo: string) => /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(photo);
+/** Ends an uploaded file's name, so a repeated submission can be recognised by its pictures. */
+const fingerprint = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+
 /** Upload new data-URL images to Storage; keep existing Storage URLs and bundled assets. */
 async function storeImages(ctx: Ctx, photos: string[], uploaded: string[]) {
   const uid = ctx.viewer!.id, out: { url: string; path?: string }[] = [];
   for (const photo of photos) {
-    const data = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(photo);
+    const data = dataImage(photo);
     if (data) {
       const bytes = Buffer.from(data[2], "base64");
       if (bytes.length > 5_000_000) fail("Each image must be under 5 MB.");
-      const path = uid + "/" + randomUUID() + "." + (data[1] === "jpeg" ? "jpg" : data[1]);
+      const path = uid + "/" + randomUUID() + "-" + fingerprint(bytes) + "." + (data[1] === "jpeg" ? "jpg" : data[1]);
       check(await ctx.sb.storage.from(IMAGE_BUCKET).upload(path, bytes, { contentType: "image/" + data[1], upsert: false }), "Image upload failed. Try a smaller image.");
       uploaded.push(path);
       out.push({ url: ctx.sb.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl, path });
@@ -106,6 +112,16 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
   const sources = parents(b);
   if (sources.length > 10 || sources.some((k) => !isUuid(k)) || new Set(sources).size !== sources.length) fail("Invalid edit or parent.");
 
+  // Samples have no row to reference, so their credit is recorded separately (save_remake). Sources and
+  // credit are fixed once a post exists. Discussions carry no credit, like projects_prepare() for real ones.
+  // Decided by the id alone, so posts that credit a sample stay editable after the samples are removed.
+  const credit = !b.id && !b.topic && samplePost(b.credit) ? b.credit : null;
+  if (b.topic || isSample(b.credit)) b.credit = "";
+  const samples = b.id ? [] : sources.flatMap((id) => samplePost(id) ?? []);
+  if (!b.id && sources.filter(isSample).length > samples.length) fail("That sample project is no longer available.");
+  const blocked = samples.find((x) => !allowed(x));
+  if (blocked) fail("The creator of " + blocked.title + " does not allow remakes.");
+
   type Existing = { visibility: string; owner_id: string; license: string; permission: string; images: { storage_path: string | null }[] };
   let old: Existing | null = null;
   if (b.id) {
@@ -115,18 +131,19 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
     // Only the creator sets license and remake permission; a maintainer's edit keeps the creator's terms.
     if (old.owner_id !== ctx.viewer!.id) Object.assign(b, { license: old.license, permission: old.permission });
   }
+  if (!b.id) {
+    const repeated = await justSaved(ctx, b, visibility, sources, credit);
+    if (repeated) return repeated;
+  }
   const uploaded: string[] = [];
   try {
     const images = await storeImages(ctx, b.photos, uploaded);
     // A published post stays published when edited; "Save draft" only applies to new or draft posts.
     const target = (old as Existing | null)?.visibility === "published" ? "published" : visibility;
-    const { data } = check(await ctx.sb.rpc("save_project", {
-      p: toColumns(b, target),
-      p_parents: b.id ? [] : sources,
-      p_kind: relationshipKind(b.relationship),
-      p_images: images,
-      p_change: b.change,
-    }), "Not published. Check the fields and try again.");
+    const shared = { p: toColumns(b, target), p_kind: relationshipKind(b.relationship), p_images: images, p_change: b.change };
+    const { data } = check(await (samples.length || credit
+      ? ctx.sb.rpc("save_remake", { ...shared, p_sources: sources, p_credit: credit })
+      : ctx.sb.rpc("save_project", { ...shared, p_parents: b.id ? [] : sources })), "Not published. Check the fields and try again.");
     if (!isUuid(data)) throw new Error("Missing saved project");
     const kept = new Set(images.map((i) => i.path));
     const previous = old as Existing | null;
@@ -136,6 +153,36 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
     await tidyFiles(ctx, uploaded);
     throw e;
   }
+}
+
+/**
+ * The post that this same submission created moments ago: a retry after a lost reply then opens it instead of
+ * publishing a copy. Everything the member can change must match, or their changes would be dropped silently.
+ * Compared here, not in the query, because long text does not fit in a request address.
+ */
+async function justSaved(ctx: Ctx, b: Item, visibility: "draft" | "published", sources: string[], credit: string | null) {
+  type Recent = Record<string, unknown> & { id: string; images: { url: string; position: number }[]; sources: { parent_id: string; position: number }[] };
+  const { data } = await ctx.sb.from("projects")
+    .select("*, images:project_images(url,position), sources:project_relationships!project_relationships_child_id_fkey(parent_id,position)")
+    .eq("owner_id", ctx.viewer!.id).eq("community", b.community).eq("kind", b.topic ? "discussion" : "project").eq("visibility", visibility)
+    .gte("created_at", new Date(Date.now() - 120_000).toISOString()).order("created_at", { ascending: false }).limit(5).throwOnError();
+  const text = (v: unknown) => String(v ?? "");
+  const columns = Object.entries(toColumns(b, visibility));
+  const alike = ((data || []) as unknown as Recent[]).filter((row) =>
+    columns.every(([k, v]) => (typeof v === "number" ? row[k] !== null && Number(row[k]) === v : text(row[k]) === text(v))) &&
+    row.images.length === b.photos.length &&
+    row.images.sort((x, y) => x.position - y.position).every(({ url }, i) => {
+      const upload = dataImage(b.photos[i]);
+      return upload ? url.includes("-" + fingerprint(Buffer.from(upload[2], "base64")) + ".") : url === b.photos[i];
+    }));
+  if (!alike.length) return;
+  const links = await sampleLinks(ctx.sb, alike.map((row) => row.id));
+  return alike.find((row) => {
+    const own = links.filter((l) => l.child_id === row.id);
+    const from = [...row.sources.map((s) => ({ id: s.parent_id, position: s.position })), ...own.filter((l) => l.kind !== "credit").map((l) => ({ id: l.sample_id, position: l.position }))]
+      .sort((x, y) => x.position - y.position).map((s) => s.id);
+    return from.join() === sources.join() && (own.find((l) => l.kind === "credit")?.sample_id ?? null) === credit;
+  })?.id;
 }
 
 /**
@@ -159,7 +206,7 @@ async function remove(ctx: Ctx, id: unknown) {
 async function profileId(ctx: Ctx, username: string) {
   if (!USERNAME_PATTERN.test(username)) fail("Unknown member.");
   const { data } = await ctx.sb.from("profiles").select("id").ilike("username", username.replace(/[\\%_]/g, (c) => "\\" + c)).maybeSingle().throwOnError();
-  if (!data) fail("Unknown member.");
+  if (!data) fail(isSampleName(username) ? sampleNote.maker : "This member doesn't exist or has left Remade.");
   return data!.id as string;
 }
 
@@ -269,6 +316,7 @@ async function event(ctx: Ctx, input: unknown) {
     }
     case "save": {
       if (!isUuid(target)) fail("Unknown post.");
+      if (samplePost(target)) return toggle(ctx, "sample_bookmarks", { sample_id: target, user_id: v.id }, selected);
       const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
       if (!count) fail("Only posts can be saved.");
       return toggle(ctx, "bookmarks", { project_id: target, user_id: v.id }, selected);

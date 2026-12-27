@@ -8,6 +8,7 @@ import { bestEffort } from "../errors";
 import { randomUUID } from "node:crypto";
 import { FILTER_FIELDS, PERIODS, SORTS, type Lookup } from "../../app/board-data";
 import { asCommunity, safeDecode, split, USERNAME_PATTERN, type BoardMeta, type Data, type EventRow, type IndexItem, type Item, type NoticeType, type Question, type Viewer, TREND_RANGES } from "../../app/model";
+import { creditSamples, lineageFamily, remadeFromSamples, sampleLinks, savedSamples } from "./samples";
 import { CARD_SELECT, FULL_SELECT, isUuid, toItem, type ProjectRow } from "./mapping";
 
 export type Ctx = { sb: SupabaseClient; viewer: Viewer | null };
@@ -24,6 +25,8 @@ class View {
   events: EventRow[] = [];
   counts: Record<string, number> = {};
   users = new Set<string>();
+  /** Stored sources of the projects whose sample sources are still to be looked up. */
+  private uncredited = new Map<string, NonNullable<ProjectRow["sources"]>>();
   constructor(readonly ctx: Ctx) {}
   get me() {
     return this.ctx.viewer?.username || "";
@@ -36,10 +39,28 @@ class View {
       const item = toItem(r);
       if (!this.items.has(item.id)) (front ? this.order.unshift(item.id) : this.order.push(item.id));
       this.items.set(item.id, { ...this.items.get(item.id), ...item });
+      if (!item.topic) this.uncredited.set(item.id, r.sources || []);
       this.counts["vote:" + r.id] = r.vote_count;
       this.counts["comment:" + r.id] = r.comment_count;
       this.users.add(item.user);
     }
+  }
+  /** Adds the sample sources of the projects loaded so far. */
+  async credit() {
+    const sources = this.uncredited;
+    const links = Map.groupBy(await sampleLinks(this.sb, [...sources.keys()]), (l) => l.child_id);
+    // Only now, so that a failed lookup can be tried again.
+    this.uncredited = new Map();
+    for (const [id, list] of links) creditSamples(this.items.get(id)!, sources.get(id)!, list);
+  }
+  /** Loads members' remakes of samples, which the samples' cards count. An extra: the page works without them. */
+  sampleRemakes() {
+    return optionalList("remakes of samples", async () => {
+      const ids = await remadeFromSamples(this.sb);
+      await this.load(ids);
+      await this.credit();
+      return ids;
+    }, []);
   }
   event(kind: string, user: string, target: string, body = "", ref = "", date = 0, id: string = randomUUID()) {
     this.events.push({ id, kind, user, target, body, ref, date });
@@ -84,7 +105,7 @@ async function base(view: View, allNotices: boolean) {
   const v = view.ctx.viewer;
   if (!v) return;
   const me = v.username, sb = view.sb;
-  const [joins, mutes, quiet, blocks, threads, prefs, notices] = await checkedAll([
+  const [joins, mutes, quiet, blocks, threads, prefs, notices, saved] = await checkedAll([
     sb.from("community_memberships").select("community").eq("user_id", v.id),
     sb.from("community_mutes").select("community").eq("user_id", v.id),
     sb.from("user_mutes").select("target:profiles!user_mutes_target_id_fkey(username)").eq("user_id", v.id),
@@ -97,7 +118,9 @@ async function base(view: View, allNotices: boolean) {
       if (!allNotices) q = q.is("read_at", null);
       return q;
     })(),
+    savedSamples(sb, v.id),
   ]);
+  saved.forEach((id) => view.event("save", me, id));
   v.communities = (joins.data || []).map((r) => r.community);
   joins.data?.forEach((r) => view.event("join", me, r.community));
   mutes.data?.forEach((r) => view.event("mute", me, r.community));
@@ -137,6 +160,7 @@ async function board(view: View, path: string): Promise<BoardMeta> {
 
   // Lineage around the shown posts (sources, remakes, siblings) for the remake panels.
   const rels = await relationsAround(view, shown);
+  const remade = await view.sampleRemakes();
   const remakes: Record<string, number> = {};
   for (const r of rels) if (shown.includes(r.parent_id)) remakes[r.parent_id] = (remakes[r.parent_id] || 0) + 1;
 
@@ -150,7 +174,7 @@ async function board(view: View, path: string): Promise<BoardMeta> {
   ]);
   await view.reactions(shown);
 
-  const indexIds = uniq([...shown, ...rels.flatMap((r) => [r.parent_id, r.child_id])]);
+  const indexIds = uniq([...shown, ...remade, ...rels.flatMap((r) => [r.parent_id, r.child_id])]);
   const index: IndexItem[] = view.list(indexIds).filter((x) => !x.topic).map((x) => ({
     id: x.id, title: x.title, user: x.user, parent: x.parent, extra: x.extra, community: x.community, status: x.status,
     license: x.license, permission: x.permission, repo: x.repo, original: x.original, topic: false, photos: x.photos.slice(0, 1),
@@ -248,15 +272,17 @@ async function relationsAround(view: View, ids: string[]) {
 // ------------------------------------------------------------------------------------------------
 async function project(view: View, id: string, compareWith?: string) {
   if (!isUuid(id)) return;
+  if (compareWith) await view.load([compareWith], FULL_SELECT);
   const { data: row } = await view.sb.from("projects").select(FULL_SELECT).eq("id", id).maybeSingle().throwOnError();
-  if (!row) return;
+  // A sample post has no row, but members' remakes of it do.
+  if (!row) return view.load(await lineageFamily(view.sb, id));
   const b = row as unknown as ProjectRow;
   view.add([b], true);
   const item = view.items.get(id)!;
   const sb = view.sb;
 
   const [family, comments, history, interests, polls, apps, analysis] = await checkedAll([
-    b.kind === "project" ? sb.rpc("project_family", { p_root: id }) : Promise.resolve({ data: [] }),
+    b.kind === "project" ? lineageFamily(sb, id) : Promise.resolve([]),
     sb.from("comments").select("id,parent_id,body,vote_count,created_at,edited_at,deleted_at,author:profiles!comments_author_id_fkey(username)")
       .eq("project_id", id).order("created_at").limit(1000),
     sb.from("project_history").select("id,body,kind,created_at,actor:profiles!project_history_actor_id_fkey(username)").eq("project_id", id).order("created_at", { ascending: false }).limit(100),
@@ -265,11 +291,10 @@ async function project(view: View, id: string, compareWith?: string) {
     view.ctx.viewer ? sb.from("adoption_requests").select("id,body,status,created_at,applicant:profiles!adoption_requests_applicant_id_fkey(username)").eq("project_id", id).order("created_at") : Promise.resolve({ data: [] }),
     sb.from("project_analysis").select("analysis").eq("project_id", id).maybeSingle(),
   ]);
-  const familyIds = ((family.data || []) as { id: string }[]).map((r) => r.id);
 
   // load() skips existing ids, so fetch full fields before overlapping lineage cards.
-  await view.load([...(compareWith ? [compareWith] : []), ...familyIds.slice(0,60)], FULL_SELECT);
-  await view.load(familyIds.slice(60));
+  await view.load(family.slice(0,60), FULL_SELECT);
+  await view.load(family.slice(60));
   if (item.credit) await view.load([item.credit]);
 
   const a = analysis.data as { analysis: Record<string, string> } | null;
@@ -341,6 +366,11 @@ async function inbox(view: View, other: string, ref: string | null) {
   for (const part of chunk(convIds)) {
     const { data } = await sb.from("conversation_members").select("conversation_id,user:profiles!conversation_members_user_id_fkey(username)").in("conversation_id", part).neq("user_id", v.id).throwOnError();
     for (const m of (data || []) as unknown as { conversation_id: string; user: { username: string } }[]) partner.set(m.conversation_id, m.user.username), view.users.add(m.user.username);
+  }
+  // The address may spell the name differently, or name nobody.
+  if (USERNAME_PATTERN.test(other)) {
+    const { data } = await sb.from("profiles").select("username").ilike("username", like(other)).maybeSingle().throwOnError();
+    if (data) view.users.add(data.username);
   }
   // Opening a conversation marks it read.
   const open = [...partner].find(([, u]) => u.toLowerCase() === other.toLowerCase())?.[0];
@@ -434,7 +464,10 @@ export async function buildView(ctx: Ctx, path: string): Promise<Data> {
   else if (page === "combine") await sources(view, url.searchParams, true);
   else if (page === "new" || page === "create" || (page === "workshop" && id === "create")) await sources(view, url.searchParams, false);
   else if (["workshop", "materials", "impact"].includes(page)) await listing(view, page, id);
-  if (page === "messages" && USERNAME_PATTERN.test(safeDecode(id))) view.users.add(safeDecode(id));
+  // Sample cards on these pages show how many members remade them. Feeds load the same in board().
+  if (["profile", "collections", "inventory", "discover", "materials"].includes(page)) await view.sampleRemakes();
+  // Lists can do without attribution for a moment; pages that open or edit a project must not leave it out.
+  else if (!meta) await view.credit();
 
   const items = view.list();
   const usernames = uniq([...view.users, ...items.map((x) => x.maintainer)].filter(Boolean));

@@ -3,6 +3,7 @@ import { fields, extract, type Project } from "../matching/entities";
 import { corpus } from "../matching/cache";
 import { rank, type Profile } from "../matching/rank";
 import { mockProjects } from "./mock";
+import { creditSamples, sampleLinks, savedSamples } from "./samples";
 import type { Ctx } from "./views";
 import { toItem, FULL_SELECT, type ProjectRow } from "./mapping";
 
@@ -64,6 +65,7 @@ export async function recommendFor({ sb, viewer }: Ctx, input: unknown) {
           .throwOnError();
         profile.saved.push(...(data || []).map((r) => r.project_id));
       }
+      profile.saved.push(...(await savedSamples(sb, viewer.id)));
       const { data } = await sb
         .from("inventory_items")
         .select("name,quantity,inventory_uses(quantity)")
@@ -122,11 +124,12 @@ export async function recommendFor({ sb, viewer }: Ctx, input: unknown) {
         .eq("kind", "project")
         .in("id", missing.splice(0, 60))
         .throwOnError();
-      for (const row of full as unknown as (ProjectRow & {
-        updated_at: string;
-      })[]) {
+      const found = full as unknown as (ProjectRow & { updated_at: string })[];
+      const links = Map.groupBy(await sampleLinks(sb, found.map((r) => r.id)), (l) => l.child_id);
+      for (const row of found) {
         if (!row.owner || hidden.has(row.owner_id)) continue;
         const item = { ...toItem(row), tags: row.tags, photos: [] };
+        creditSamples(item, row.sources || [], links.get(row.id) || []);
         rows.set(row.id, { version: row.updated_at, item });
         active.set(row.id, item);
       }

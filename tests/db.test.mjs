@@ -491,3 +491,90 @@ test("adoption resolves competing applications", async () => {
   assert.equal((await as(carol, ({ one }) => one("select status from public.adoption_requests where id=$1", [declined]))).status, "declined");
   await denied(as(alice, ({ q }) => q("select public.decide_adoption($1,true)", [declined])));
 });
+
+// Built-in samples have no row in public.projects (012_sample_links.sql).
+const SAMPLE = "dec0de00-e0f3-8ded-882f-93b46f600d7f", OTHER = "dec0de00-3114-89c6-8b9e-3da5d52a1edc";
+const remake = (who, p, sources, credit = null) =>
+  as(who, ({ one }) => one("select public.save_remake($1, $2::uuid[], 'remade_from', '[]', '', $3) id", [p, sources, credit])).then((r) => r.id);
+const links = (who, id) => as(who, ({ q }) => q("select sample_id, kind, position from public.sample_links where child_id = $1 order by position", [id]));
+
+test("a member's remake of a sample is their own project with a lasting link to its source", async () => {
+  const id = await remake(alice, hardware({ title: "Sample remake" }), [SAMPLE]);
+  assert.deepEqual(await admin("select owner_id, visibility from public.projects where id=$1", [id]), [{ owner_id: alice, visibility: "published" }]);
+  assert.deepEqual(await links(null, id), [{ sample_id: SAMPLE, kind: "remade_from", position: 0 }]);
+  await save(alice, { ...hardware({ title: "Renamed" }), id });
+  assert.equal((await links(bob, id)).length, 1, "editing keeps the source");
+  const next = await save(bob, hardware({ title: "Second generation" }), [id]);
+  const family = async (root) => (await as(null, ({ q }) => q("select id from public.lineage_family($1::uuid[])", [[root]]))).map((r) => r.id);
+  for (const x of [SAMPLE, id, next]) assert.ok((await family(SAMPLE)).includes(x));
+  assert.ok((await family(next)).includes(SAMPLE));
+  await as(alice, ({ q }) => q("delete from public.projects where id=$1", [id]));
+  assert.equal((await admin("select * from public.sample_links where child_id=$1", [id])).length, 0);
+});
+
+test("a combination keeps the order of real and sample sources", async () => {
+  const real = await save(bob, hardware({ title: "Real source" }));
+  const id = await remake(alice, hardware({ title: "Mixed" }), [OTHER, real, SAMPLE]);
+  assert.deepEqual((await links(alice, id)).map((r) => [r.sample_id, r.kind, r.position]), [[OTHER, "combined_from", 0], [SAMPLE, "combined_from", 2]]);
+  assert.deepEqual(await admin("select parent_id, position from public.project_relationships where child_id=$1", [id]), [{ parent_id: real, position: 1 }]);
+});
+
+test("sample links are written only by the project's creator and never changed", async () => {
+  const id = await save(alice, hardware({ title: "Mine alone" }));
+  const add = (who, sample = SAMPLE) => as(who, ({ q }) => q("insert into public.sample_links (child_id, sample_id, kind) values ($1,$2,'remade_from')", [id, sample]));
+  await denied(add(bob));
+  await denied(add(null));
+  await denied(add(alice, "11111111-1111-4111-8111-111111111111"));
+  await add(alice);
+  await denied(as(alice, ({ q }) => q("update public.sample_links set kind='credit' where child_id=$1", [id])));
+  await denied(as(alice, ({ q }) => q("delete from public.sample_links where child_id=$1", [id])));
+  await denied(remake(null, hardware(), [SAMPLE]));
+  // A failed link leaves no half-made project behind.
+  const count = async () => (await admin("select count(*)::int n from public.projects"))[0].n;
+  const before = await count();
+  await denied(remake(alice, hardware({ title: "Bad" }), [SAMPLE, "22222222-2222-4222-8222-222222222222"]));
+  await denied(remake(alice, hardware({ title: "Too many" }), Array.from({ length: 11 }, (_, i) => SAMPLE.slice(0, -2) + (i + 10))));
+  assert.equal(await count(), before);
+});
+
+test("a draft remake of a sample stays private, and a sample discussion can be credited", async () => {
+  const draft = await remake(alice, hardware({ title: "Quiet", visibility: "draft" }), [SAMPLE]);
+  assert.equal((await links(bob, draft)).length, 0);
+  assert.equal((await links(alice, draft)).length, 1);
+  assert.ok(!(await as(bob, ({ q }) => q("select id from public.lineage_family($1::uuid[])", [[SAMPLE]]))).some((r) => r.id === draft));
+  const id = await remake(alice, hardware({ title: "From a discussion" }), [], OTHER);
+  assert.deepEqual(await links(null, id), [{ sample_id: OTHER, kind: "credit", position: 0 }]);
+});
+
+test("saved samples are private to each member", async () => {
+  await as(alice, ({ q }) => q("insert into public.sample_bookmarks (sample_id) values ($1)", [SAMPLE]));
+  assert.equal((await as(alice, ({ q }) => q("select * from public.sample_bookmarks"))).length, 1);
+  assert.equal((await as(bob, ({ q }) => q("select * from public.sample_bookmarks"))).length, 0);
+  await denied(as(null, ({ q }) => q("select * from public.sample_bookmarks")));
+  await denied(as(bob, ({ q }) => q("insert into public.sample_bookmarks (user_id, sample_id) values ($1,$2)", [alice, OTHER])));
+  await as(bob, ({ q }) => q("delete from public.sample_bookmarks"));
+  assert.equal((await admin("select * from public.sample_bookmarks")).length, 1);
+  await as(alice, ({ q }) => q("delete from public.sample_bookmarks where sample_id=$1", [SAMPLE]));
+  assert.equal((await admin("select * from public.sample_bookmarks")).length, 0);
+});
+
+test("new accounts cannot take a sample maker's name", async () => {
+  const { people } = await import("../demo/content/people.mjs");
+  const [{ prosrc }] = await admin("select prosrc from pg_proc where proname = 'is_sample_username'");
+  const listed = [...prosrc.matchAll(/'([a-z0-9_.-]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(listed.sort(), Object.keys(people).map((n) => n.toLowerCase()).sort());
+  assert.equal((await as(null, ({ one }) => one("select public.username_available('Priya.Builds') ok"))).ok, false);
+  const id = await signUp("nettle@example.com", { username: "nettle" });
+  assert.match((await admin("select username from public.profiles where id=$1", [id]))[0].username, /^maker_/);
+});
+
+test("a member cannot rename to a sample maker, but one who had the name keeps it", async () => {
+  const rename = (name) => as(bob, ({ q }) => q("update public.profiles set username = $1 where id = $2", [name, bob]));
+  const [{ username }] = await admin("select username from public.profiles where id = $1", [bob]);
+  await denied(rename("nettle"));
+  await denied(rename("Priya.Builds"));
+  await admin("update public.profiles set username = 'nettle' where id = $1", [bob]);
+  await as(bob, ({ q }) => q("update public.profiles set username = 'Nettle', bio = 'Still me' where id = $1", [bob]));
+  await rename(username);
+  await denied(rename("nettle"));
+});

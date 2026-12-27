@@ -1,14 +1,28 @@
-import {useState,useLayoutEffect,useRef} from 'react'
-import {Author,Avatar,Moderation,type Actions} from './social'
-import {elapsed} from './board-data'
-import {type Data,type EventRow,safeDecode,noticeTypes,link,conversationRef,threadKey} from './model'
+import {useState,useEffect,useLayoutEffect,useRef} from 'react'
+import {api} from './client'
+import {Author,Avatar,Moderation,isClosed,isSampleMaker,type Actions} from './social'
+import {elapsed,type Lookup} from './board-data'
+import {type Data,type EventRow,sampleNote,safeDecode,noticeTypes,link,conversationRef,threadKey} from './model'
 import {Empty} from './board'
 export function Inbox({d,id:rawId,a}:{d:Data,id:string,a:Actions}){
-const id=safeDecode(rawId)
-const params=new URLSearchParams(location.search),[query,Q]=useState(''),[ref,S]=useState(()=>d.items.find(x=>!x.topic&&x.id===params.get('ref'))?.id||''),[message,M]=useState(params.has('proposal')?'Would you like to collaborate on combining our projects?':''),[busy,B]=useState(false),[status,T]=useState(''),[options,O]=useState(false)
-const threads=d.events.filter(e=>e.kind==='message').sort((a,b)=>b.date-a.date),other=(e:EventRow)=>e.user===d.me?e.target:e.user,builds=d.items.filter(x=>!x.topic),shared=builds.find(x=>x.id===ref)
+const typed=safeDecode(rawId),same=(u:string)=>u.toLowerCase()===typed.toLowerCase()
+// The address may spell the name differently. Without a member to write to, say why and offer a way on.
+const id=d.users.find(same)??typed
+const problem=!id?null:same(d.me)?{title:'This is you',text:'You can’t message yourself. Pick another maker to start a conversation.'}
+  :isSampleMaker(id)?{title:'@'+id+' is a sample maker',text:sampleNote.maker}
+  :!d.users.some(same)?{title:'No conversation here',text:'This member doesn’t exist or has left Remade.'}:null
+const params=new URLSearchParams(location.search),[query,Q]=useState(''),[ref,S]=useState(()=>d.items.find(x=>!x.topic&&!isClosed(x.id)&&x.id===params.get('ref'))?.id||''),[message,M]=useState(params.has('proposal')?'Would you like to collaborate on combining our projects?':''),[busy,B]=useState(false),[status,T]=useState(''),[options,O]=useState(false),[found,F]=useState<string[]>([])
+const threads=d.events.filter(e=>e.kind==='message').sort((a,b)=>b.date-a.date),other=(e:EventRow)=>e.user===d.me?e.target:e.user,builds=d.items.filter(x=>!x.topic&&!x.draft&&!isClosed(x.id)),shared=builds.find(x=>x.id===ref)
 const unread=(u:string)=>d.events.some(x=>x.kind==='notice'&&!x.read&&x.ref===conversationRef(u)&&x.target===d.me)
-const names=Array.from(new Set([...(id?[id]:[]),...threads.map(other),...(query?d.users:[])])).filter(u=>u&&u!==d.me&&u.toLowerCase().includes(query.toLowerCase()))
+const names=Array.from(new Set([...(id&&!problem?[id]:[]),...threads.map(other),...(query?[...d.users,...found]:[])])).filter(u=>u&&u!==d.me&&!isSampleMaker(u)&&u.toLowerCase().includes(query.trim().toLowerCase()))
+// Look beyond the makers already on this page.
+useEffect(()=>{
+  if(!query.trim()){F([]);return}
+  const abort=new AbortController(),timer=setTimeout(async()=>{
+    try{const rows=await api<Lookup[]>({suggest:query.trim()},{signal:abort.signal});if(!abort.signal.aborted&&Array.isArray(rows))F(rows.filter(r=>r.group==='Makers'&&!r.sample).map(r=>r.title))}catch{/* Existing conversations can still be searched. */}
+  },200)
+  return()=>{clearTimeout(timer);abort.abort()}
+},[query])
 const history=threads.filter(e=>other(e)===id).reverse(),theirs=builds.filter(x=>x.user===id).slice(0,1)[0]
 const list=useRef<HTMLDivElement>(null),following=useRef(true)
 const newest=history.at(-1)
@@ -19,7 +33,8 @@ useLayoutEffect(()=>{
 return <div className={'inbox '+(id?'reading':'')}><aside className="threads" aria-label="Conversations"><h1>Messages</h1><input type="search" aria-label="Search conversations or find a maker" placeholder="Search or find a maker" value={query} onChange={e=>Q(e.target.value)}/>
 {names.map(u=>{let e=threads.find(x=>other(x)===u),fresh=unread(u)&&u!==id;return <a key={u} className={'thread'+(u===id?' active':'')} aria-current={u===id?'page':undefined} href={'/messages/'+u}><Avatar user={u}/><span><b>{u}</b>{e&&<time>{elapsed(e.date)}</time>}<small>{e?(e.user===d.me?'You: ':'')+e.body.slice(0,60):'New conversation'}</small></span>{fresh&&<i className="dot" role="img" aria-label="Unread"/>}</a>})}
 {!names.length&&<p className="note">{query?'No matching maker.':'Find a maker to start a conversation.'}</p>}</aside>
-{id?<section className="chat" aria-label={'Conversation with '+id}><header><a className="backlink" href="/messages" aria-label="All messages">←</a><Author user={id}/><a className="note" href={'/profile/'+id}>View profile</a>
+{problem?<section className="chat empty-chat" aria-label="Conversation unavailable"><Empty><h2>{problem.title}</h2><p>{problem.text}</p><div className="row"><a className="btn" href="/messages">All messages</a>{isSampleMaker(id)&&<a className="btn" href={'/profile/'+id}>View their projects</a>}</div></Empty></section>
+:id?<section className="chat" aria-label={'Conversation with '+id}><header><a className="backlink" href="/messages" aria-label="All messages">←</a><Author user={id}/><a className="note" href={'/profile/'+id}>View profile</a>
 <span className="spacer"/><button aria-expanded={options} onClick={()=>O(!options)}>Options</button></header>
 {options&&<div className="row options-row"><Moderation a={a} user={id} target={id} muteLabel="conversation" muted={a.has('silence',conversationRef(id))} onMute={()=>a.act('silence',conversationRef(id))}/></div>}
 {shared?<a className="context" href={link(shared)}>Discussing: {shared.title} ↗</a>:theirs&&<p className="note">@{id} shares builds like <a href={link(theirs)}>{theirs.title}</a></p>}
