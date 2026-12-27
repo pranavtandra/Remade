@@ -73,7 +73,7 @@ registerHooks({
     if (
       name.startsWith(".") &&
       ctx.parentURL?.endsWith(".ts") &&
-      !name.endsWith(".ts")
+      !/\.(ts|mjs)$/.test(name)
     )
       return next(name + ".ts", ctx);
     return next(name, ctx);

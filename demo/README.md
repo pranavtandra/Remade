@@ -17,6 +17,10 @@ This seeds `demo.sqlite` and opens the app on http://127.0.0.1:3000 (`-- --port 
 
 Both use `demo.sqlite`, or the file named by `REMADE_LOCAL_DB`. Stop the app before running either.
 
+## Built into the site
+
+`MOCK_POSTS` in `next.config.mjs` shows these posts on the site itself, next to anything real (`lib/server/mock.ts`). Nothing is stored in Supabase, so voting, commenting, following and remaking are refused on them. Delete that line and deploy to remove them. Do this before the site has real visitors: the posts carry no label.
+
 ## Hosted demo
 
 Use a separate Supabase project that holds nothing else.

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { fields, extract, type Project } from "../matching/entities";
 import { corpus } from "../matching/cache";
 import { rank, type Profile } from "../matching/rank";
+import { mockProjects } from "./mock";
 import type { Ctx } from "./views";
 import { toItem, FULL_SELECT, type ProjectRow } from "./mapping";
 
@@ -133,5 +134,5 @@ export async function recommendFor({ sb, viewer }: Ctx, input: unknown) {
     if (!data || data.length < 500) break;
   }
   for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id);
-  return recommendations(input, [...active.values()], profile);
+  return recommendations(input, [...active.values(), ...mockProjects(muted, input)], profile);
 }

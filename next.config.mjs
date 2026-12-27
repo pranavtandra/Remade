@@ -16,6 +16,8 @@ export default function config(phase) {
     backend(process.env, phase !== PHASE_DEVELOPMENT_SERVER);
   return {
     devIndicators: false,
+    // Shows the mock posts in demo/ on the site. Delete this line to remove them (lib/server/mock.ts).
+    env: { MOCK_POSTS: "true" },
     async rewrites() {
       return [{ source: "/:path*", destination: "/" }];
     },

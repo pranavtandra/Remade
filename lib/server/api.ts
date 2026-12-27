@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { repository } from "../../app/github";
 import { identify } from "../../app/identify";
 import type { Viewer } from "../../app/model";
+import { mockReplies, targetsMock, withMockPosts, withMockSuggestions } from "./mock";
 import { oauthProviders, trustedAvatar } from "../supabase/env";
 import { isAuthOutage } from "../errors";
 import { unavailable } from "../supabase/runtime";
@@ -53,14 +54,17 @@ export async function handleSupabase(p: Record<string, unknown>) {
   }
   if (typeof p.replyCount === "string") {
     if (!isUuid(p.replyCount)) return Response.json({ count: 0 });
+    const mocked = mockReplies(p.replyCount);
+    if (mocked !== undefined) return Response.json({ count: mocked });
     const { data } = await sb.from("projects").select("comment_count").eq("id", p.replyCount).maybeSingle().throwOnError();
     return Response.json({ count: data?.comment_count || 0 });
   }
-  if (typeof p.suggest === "string") return Response.json(await suggest(ctx, p.suggest));
+  if (typeof p.suggest === "string") return Response.json(withMockSuggestions(await suggest(ctx, p.suggest), p.suggest));
 
   let path = typeof p.path === "string" ? p.path : typeof p.board === "string" ? p.board : "/";
   if (!path.startsWith("/") || path.startsWith("//")) path = "/";
   if (action) {
+    if (viewer && targetsMock(p)) return error("That isn't available for this post or maker.");
     try {
       const next = await mutate(ctx, p);
       if (action === "analyze") return Response.json({ ok: true });
@@ -71,7 +75,7 @@ export async function handleSupabase(p: Record<string, unknown>) {
     }
   }
   try {
-    const view = await buildView(ctx, path);
+    const view = withMockPosts(await buildView(ctx, path), path);
     return Response.json({ ...view, auth: { mode: "supabase", providers: oauthProviders, ...(viewer ? { viewer } : {}) } });
   } catch (e) {
     return unavailable(action ? "refresh" : "view", e);
