@@ -3,7 +3,7 @@ import {useEffect,useState,type ReactNode} from 'react'
 import dynamic from 'next/dynamic'
 import {ArrowLeft,Combine,GitFork,MessageSquare,Share2,Send,Mail} from 'lucide-react'
 import {Thumbnail} from './art'
-import {Author,MessageLink,More,Reaction,SampleBadge,refuse,share as shareLink,type Actions} from './social'
+import {Author,MessageLink,More,Reaction,SampleBadge,isClosed,refuse,share as shareLink,type Actions} from './social'
 import {Labels,Remakes} from './board'
 import {elapsed,formatCount} from './board-data'
 import {Badge,BeforeAfter,Preview,Adoption} from './community'
@@ -26,7 +26,7 @@ export function Matches({x,a}:{x:Item,a:Actions}){
 }
 
 export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,request:(p?:object)=>Promise<Data|undefined>,mode:string}){
-  const {items,events,me}=d,builds=items.filter(x=>!x.topic),id=b.id,sw=software(b),url=link(b),sample=isSample(id),off=sample?refuse(sampleNote.post):{}
+  const {items,events,me}=d,builds=items.filter(x=>!x.topic),id=b.id,sw=software(b),url=link(b),sample=isClosed(id),off=sample?refuse(sampleNote.post):{}
   const ev=tally(events),count=(kind:string,target:string)=>countOf(d,kind,target)
   const [photo,P]=useState(0),[showTree,L]=useState(mode==='lineage')
   useEffect(() => {
@@ -51,7 +51,7 @@ export default function Project({b,d,a,request,mode}:{b:Item,d:Data,a:Actions,re
   <a className="back" href={'/'+b.community} onClick={e=>{
     // Coming from a Remade page: go back in history so the feed restores its exact position.
     try{const from=new URL(document.referrer);if(from.origin===location.origin&&/^\/(software|hardware|explore|search|collections|profile\/[^/]+)?$/.test(from.pathname)&&window.history.length>1){e.preventDefault();window.history.back()}}catch{}}}><ArrowLeft/>Back</a>
-  <div className="credit"><Badge x={b}/><Author user={b.user}/><time dateTime={new Date(b.date).toISOString()}>· {elapsed(b.date)}</time>{sample&&<SampleBadge/>}{b.user!==me&&<Reaction a={a} id={b.user} kind="follow"/>}<More a={a} id={id} user={b.user} href={url} edit={b.user===me||b.maintainer===me?url+'/edit':undefined} x={b}/></div>
+  <div className="credit"><Badge x={b}/><Author user={b.user}/><time dateTime={new Date(b.date).toISOString()}>· {elapsed(b.date)}</time>{isSample(id)&&<SampleBadge/>}{b.user!==me&&<Reaction a={a} id={b.user} kind="follow"/>}<More a={a} id={id} user={b.user} href={url} edit={b.user===me||b.maintainer===me?url+'/edit':undefined} x={b}/></div>
   <h1>{b.title}</h1>
   <div className="meta"><span className="status">{b.status}</span>{b.license&&<span>{b.license}</span>}{b.category&&<span>{b.category}</span>}{b.cross==='Yes'&&<span>Shared in both communities</span>}</div>
   {sources.length>0&&<div className="origin"><GitFork/><div><p>{b.extra?'Combined from ':(b.relationship||'Remade from')+' '}{sources.map((s,i)=><span key={s.id}>{i>0&&' and '}<a href={link(s)}>{s.title}</a>{isSample(s.id)&&<SampleBadge/>} by <a href={'/profile/'+s.user}>@{s.user}</a></span>)}</p>{b.change&&<p className="change">{b.change}</p>}</div></div>}

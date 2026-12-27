@@ -475,6 +475,15 @@ test("journeys", { concurrency: 4 }, async (t) => {
     const ids = [first];
     for (const extra of others) ids.push(await project(page, "Ezra's fan", { ...build, ...extra }));
     assert.equal(new Set(ids).size, ids.length, "every change makes its own post");
+    // Values the database adjusts: extra decimals, and the credit of a discussion started from another one.
+    const fine = { hours: "1.234", cost: "9.999", kg: "0.12345" };
+    const rounded = await project(page, "Fine", fine);
+    assert.equal(await project(page, "Fine", fine), rounded);
+    assert.notEqual(await project(page, "Fine", { ...fine, kg: "0.124" }), rounded);
+    const topic = { topic: true, status: "Question", category: "Question" };
+    const asked = await project(page, "First question", topic);
+    const follow = await project(page, "Second question", { ...topic, credit: asked });
+    assert.equal(await project(page, "Second question", { ...topic, credit: asked }), follow);
     // Longer than a request address allows.
     const long = { summary: "\u4fee\u7406".repeat(2900), change: "\u6539".repeat(5000), parent: NAS.id };
     const saved = await project(page, "Long", long);

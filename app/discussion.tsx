@@ -1,9 +1,9 @@
 import {useEffect,useState,useRef} from 'react'
 import Markdown from 'react-markdown'
 import highlight from 'rehype-highlight'
-import {type Data,type Item,type EventRow,isSample,link,tally} from './model'
+import {type Data,type Item,type EventRow,link,tally} from './model'
 import {elapsed} from './board-data'
-import {type Actions,Author,MessageLink,Reaction,More,isHidden} from './social'
+import {type Actions,Author,MessageLink,Reaction,More,isClosed,isHidden} from './social'
 import {api,copy} from './client'
 export function Rich({text}:{text:string}){
 return <div className="markdown"><Markdown rehypePlugins={[highlight]} components={{img:({alt})=><span>{alt}</span>,pre:({children})=><div className="code"><button type="button" onClick={async e=>{let el=e.currentTarget;el.innerText=await copy(el.nextElementSibling?.textContent||'')?'Copied':'Select code to copy'}}>Copy code</button><pre>{children}</pre></div>}}>{text.split(/(```[\s\S]*?```|`[^`]*`)/).map((s,i)=>i%2?s:s.replace(/(^|\s)(\/build\/[\w-]+)/g,'$1[View build]($2)').replace(/(^|\s)@([\w.-]+)/g,'$1[@$2](/profile/$2)')).join('')}</Markdown></div>}
@@ -15,7 +15,7 @@ function draftFor(key:string){
   } catch {return {body:'',parent:''}}
 }
 export default function Discussion({a,d,x,refresh}:{a:Actions,d:Data,x:Item,refresh:()=>void}){
-const sample=isSample(x.id)
+const sample=isClosed(x.id)
 const entries=d.events.filter(e=>e.kind==='comment'&&e.target===x.id),key='reply:'+(a.account??a.me)+':'+x.id,[initial]=useState(()=>draftFor(key)),[body,T]=useState<string>(initial.body||''),[parent,R]=useState<string>(initial.parent||''),[open,O]=useState(!!body),[preview,P]=useState(false),[busy,B]=useState(false),[sort,S]=useState('Best'),[closed,C]=useState<string[]>([]),[fresh,F]=useState(false),[shown,H]=useState<string[]>([]),[editing,W]=useState(''),[draft,V]=useState(''),input=useRef<HTMLTextAreaElement>(null)
 const solution=d.events.find(e=>e.target===x.id&&e.kind==='accepted')?.body,reply=entries.find(e=>e.id===parent),thread=new URLSearchParams(location.search).get('thread'),base=link(x)+'?comments=1',ev=tally(d.events),votes=(id:string)=>d.counts?.['vote:'+id]??ev.count('vote',id)
 // Deep links may point below the three levels shown on the main discussion.

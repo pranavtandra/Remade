@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Result } from "../lib/matching/rank";
 import { allowed, isSample, type Item } from "./model";
-import { MessageLink, SampleBadge, type Actions } from "./social";
+import { MessageLink, SampleBadge, isClosed, type Actions } from "./social";
 export function Recommendations({
   project,
   draft,
@@ -121,10 +121,10 @@ export function Recommendations({
               {actions &&
                 (project || r.kind === "Collaborate") && (
                   <>
-                    <MessageLink a={actions} user={r.user} about={project?.id || r.id} sample={isSample(r.id)}>
+                    <MessageLink a={actions} user={r.user} about={project?.id || r.id} sample={isClosed(r.id)}>
                       Message
                     </MessageLink>
-                    {!isSample(r.id) && (
+                    {!isClosed(r.id) && (
                       <MessageLink a={actions} user={r.user} about={project?.id || r.id} proposal>
                         Collaborate
                       </MessageLink>

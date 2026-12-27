@@ -466,8 +466,8 @@ export async function buildView(ctx: Ctx, path: string): Promise<Data> {
   else if (["workshop", "materials", "impact"].includes(page)) await listing(view, page, id);
   // Sample cards on these pages show how many members remade them. Feeds load the same in board().
   if (["profile", "collections", "inventory", "discover", "materials"].includes(page)) await view.sampleRemakes();
-  // A feed can do without attribution for a moment; a project page must not leave it out.
-  if (!meta) await view.credit();
+  // Lists can do without attribution for a moment; pages that open or edit a project must not leave it out.
+  else if (!meta) await view.credit();
 
   const items = view.list();
   const usernames = uniq([...view.users, ...items.map((x) => x.maintainer)].filter(Boolean));

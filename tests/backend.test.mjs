@@ -459,6 +459,14 @@ test("a failing or missing sample lookup never takes a feed down", async (t) => 
   }
 });
 
+test("a failing lookup of saved samples never takes a signed-in page down", async (t) => {
+  mock.method(console, "error", () => {});
+  t.after(() => mock.restoreAll());
+  const calls = scenario(t, ({ table }) => (table === "sample_bookmarks" ? Response.json({ code: "XX000", message: "internal-test-detail" }, { status: 503 }) : undefined));
+  for (const path of ["/", "/profile/fixture", "/collections", "/settings"]) assert.equal((await post({ path })).status, 200, path);
+  assert.equal(calls.filter((r) => r.table === "sample_bookmarks").length, 4, "asked once per page, without retries");
+});
+
 test("a repeated submission is recognised without putting its text in the address", async (t) => {
   const calls = scenario(t, ({ table }) => (table === "save_project" ? id : undefined));
   const item = { ...blank, title: "Project", summary: "\u4fee".repeat(5000), materials: "Fan", source: "Desk", original: "Cooler", use: "Vent" };

@@ -2,7 +2,7 @@ import {Recommendations} from "./recommendations"
 import {useState,useEffect,useRef,useId,type ReactNode} from 'react'
 import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
 import {Thumbnail} from './art'
-import {Author,Avatar,More,Reaction,Dialog,SampleBadge,isHidden,type Actions} from './social'
+import {Author,Avatar,More,Reaction,Dialog,SampleBadge,isClosed,isHidden,type Actions} from './social'
 import {allowed,isSample,lineage,link,tagsFor,TREND_RANGES,type Item,type IndexItem,type Data,type BoardMeta} from './model'
 import {ago,formatCount,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
 
@@ -132,6 +132,6 @@ function NeedsHelp({board,a}:{board:BoardMeta,a:Actions}){
   return <section className="needs-help" aria-labelledby={heading}><h2 id={heading}>Needs help</h2>
   {list.length?<ul className="questions">{list.map(x=><li key={x.id}><Avatar user={x.user} size={36}/><div><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time>{isSample(x.id)&&<SampleBadge/>}</p>
   <a className="question" href={link(x)}>{x.title}</a>
-  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{formatCount(x.replies)} {x.replies===1?'reply':'replies'}</a>{!isSample(x.id)&&<a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a>}</p></div></li>)}</ul>
+  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{formatCount(x.replies)} {x.replies===1?'reply':'replies'}</a>{!isClosed(x.id)&&<a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a>}</p></div></li>)}</ul>
   :<p className="muted empty-side">No open questions right now.</p>}
   <a className="see-all" href="/?sort=Needs+help&show=Discussions">See all questions<ArrowRight aria-hidden="true"/></a></section>}

@@ -83,6 +83,8 @@ try {
     run("tests/qa-a11y.mjs", "--mobile"),
   ]);
   await run("redesign.mjs");
+  await run("demo/cli.mjs", "seed");
+  await run("--test", "tests/qa-demo.mjs");
 } finally {
   if (server.exitCode === null && !server.signalCode) {
     server.kill("SIGTERM");

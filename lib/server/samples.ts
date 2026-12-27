@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Item } from "../../app/model";
+import { bestEffort } from "../errors";
 import { sampleFamily, samplePost } from "./mock";
 
 export type SampleLink = { child_id: string; sample_id: string; kind: string; position: number };
@@ -50,8 +51,12 @@ export async function remadeFromSamples(sb: SupabaseClient): Promise<string[]> {
   return [...new Set((await rows<{ child_id: string }>(query) || []).map((r) => r.child_id))];
 }
 
-export const savedSamples = async (sb: SupabaseClient, userId: string): Promise<string[]> =>
-  (await rows<{ sample_id: string }>(sb.from("sample_bookmarks").select("sample_id").eq("user_id", userId).order("created_at", { ascending: false }).limit(200)) || []).map((r) => r.sample_id);
+/** The samples a member saved. Never worth failing a page for: on an error they show as not saved for that view. */
+export const savedSamples = (sb: SupabaseClient, userId: string): Promise<string[]> =>
+  bestEffort("Saved samples unavailable", async () => {
+    const query = sb.from("sample_bookmarks").select("sample_id").eq("user_id", userId).order("created_at", { ascending: false }).limit(200).retry(false);
+    return (await rows<{ sample_id: string }>(query) || []).map((r) => r.sample_id);
+  }, []);
 
 /** Ids of every stored project connected to `id`, through members' remakes and through the samples' own families. */
 export async function lineageFamily(sb: SupabaseClient, id: string): Promise<string[]> {

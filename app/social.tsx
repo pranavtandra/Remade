@@ -24,7 +24,8 @@ export function Toaster(){
 const AVATAR_TONES=['#3a3a3a','#4a4a4a','#2f2f2f','#575757']
 /** Public profile pictures for the current page, keyed by username (Supabase mode). */
 let profileRegistry:Record<string,PublicProfile>={}
-export function setProfiles(p?:Record<string,PublicProfile>){profileRegistry=p||{}}
+let demoStore=false
+export function setProfiles(p?:Record<string,PublicProfile>,demo=false){profileRegistry=p||{};demoStore=demo}
 /** The one avatar for a member, the same everywhere. Decorative; pair it with the name. */
 export function Avatar({user,size}:{user:string,size?:number}){const src=profileRegistry[user]?.avatar,style=size?{width:size,height:size,fontSize:Math.round(size*.42)}:undefined;if(src&&trustedAvatar(src))return <img className="avatar" src={src} alt="" aria-hidden="true" width={size||34} height={size||34} loading="lazy" style={style}/>;return <span className="avatar" aria-hidden="true" style={{background:AVATAR_TONES[(user.charCodeAt(0)||0)%AVATAR_TONES.length],...style}}>{user[0]?.toUpperCase()}</span>}
 export function Author({user}:{user:string}){return <a className="person" href={'/profile/'+user}><Avatar user={user}/>{user}</a>}
@@ -32,8 +33,10 @@ export function Author({user}:{user:string}){return <a className="person" href={
 /* ---------- Samples: fictional posts and makers built into the site ---------- */
 /** Whether this maker is fictional. Known from the server's member lookup, so a real account is never marked. */
 export const isSampleMaker=(user:string)=>!!profileRegistry[user]?.sample
+/** Whether a sample post only accepts saves and remakes. The local demo stores the same posts as real records, so there they stay open. */
+export const isClosed=(id:string)=>!demoStore&&isSample(id)
 /** Why an action aimed at a sample is off, or '' when it may go ahead. The server decides again (lib/server/mock.ts). */
-export const sampleRefusal=(kind:string,target:string)=>isSample(target)&&kind!=='save'?sampleNote.post
+export const sampleRefusal=(kind:string,target:string)=>isClosed(target)&&kind!=='save'?sampleNote.post
   :['follow','message','quiet','block'].includes(kind)&&isSampleMaker(target)?sampleNote.maker:''
 export function SampleBadge(){return <span className="sample-badge" title="Fictional example that comes with Remade">Sample</span>}
 /** Props for a control that a sample keeps visible but cannot offer: it says why instead of acting. */
@@ -45,7 +48,7 @@ export const refuse=(why:string)=>({'aria-disabled':true,title:why,onClick:()=>t
 export function MessageLink({a,user,about='',proposal,className,label,sample,children}:{a:Pick<Actions,'me'|'auth'>,user:string,about?:string,proposal?:boolean,className?:string,label?:string,sample?:boolean,children:ReactNode}){
   if(user===a.me)return null
   if(sample||isSampleMaker(user))return <button type="button" className={className} aria-label={label} {...refuse(sampleNote.maker)}>{children}</button>
-  return <a className={className} aria-label={label} href={a.auth(messageHref(user,isSample(about)?'':about,proposal))}>{children}</a>}
+  return <a className={className} aria-label={label} href={a.auth(messageHref(user,isClosed(about)?'':about,proposal))}>{children}</a>}
 
 /* ---------- Dropdown menu ---------- */
 /**
@@ -120,10 +123,10 @@ export function More({a,id,user,href,edit,x}:{a:Actions,id:string,user:string,hr
     {project&&go('lineage',<Waypoints/>,'View lineage',link(x)+'/lineage')}
     {project&&go('matches',<GitFork/>,'Find matching projects',link(x)+'#matches')}
     {project&&allowed(x)&&go('combine',<Combine/>,'Combine with another project','/combine?parents='+x.id)}
-    {project&&x.community==='software'&&x.status==='Open for Adoption'&&!isSample(x.id)&&user!==a.me&&go('adopt',<HandHelping/>,'Request adoption',a.auth(link(x)+'#adoption'))}
+    {project&&x.community==='software'&&x.status==='Open for Adoption'&&!isClosed(x.id)&&user!==a.me&&go('adopt',<HandHelping/>,'Request adoption',a.auth(link(x)+'#adoption'))}
     {edit&&a.me&&(a.me===user||maintainer)&&go('edit',<Pencil/>,'Edit',edit)}
     {x&&a.request&&a.me===user&&item('delete',<Trash2/>,'Delete',async()=>{close();if(confirm('Delete “'+x.title+'”? This cannot be undone.')&&await a.request?.({action:'delete',target:x.id}))location.href='/profile/'+a.me})}
-    {user!==a.me&&!isSample(id)&&item('report',<Flag/>,'Report or mute…',()=>{close();R(true)})}
+    {user!==a.me&&!isClosed(id)&&item('report',<Flag/>,'Report or mute…',()=>{close();R(true)})}
   </>}</Menu>
   {report&&<Dialog title="Report or mute" close={()=>R(false)}><div className="options"><Moderation a={a} user={user} target={id} href={href}/></div></Dialog>}</>}
 

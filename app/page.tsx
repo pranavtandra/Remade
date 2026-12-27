@@ -148,7 +148,7 @@ export default function Page() {
     b = items.find((i) => i.id === id),
     mine = events.filter((e) => e.user === me),
     notices = events.filter((e) => e.kind === "notice" && e.target === me && !e.read);
-  setProfiles(data.profiles);
+  setProfiles(data.profiles, data.demo);
   function go(path: string) {
     location.href = path;
   }

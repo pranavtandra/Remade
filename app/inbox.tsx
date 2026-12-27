@@ -1,8 +1,8 @@
 import {useState,useEffect,useLayoutEffect,useRef} from 'react'
 import {api} from './client'
-import {Author,Avatar,Moderation,isSampleMaker,type Actions} from './social'
+import {Author,Avatar,Moderation,isClosed,isSampleMaker,type Actions} from './social'
 import {elapsed,type Lookup} from './board-data'
-import {type Data,type EventRow,isSample,sampleNote,safeDecode,noticeTypes,link,conversationRef,threadKey} from './model'
+import {type Data,type EventRow,sampleNote,safeDecode,noticeTypes,link,conversationRef,threadKey} from './model'
 import {Empty} from './board'
 export function Inbox({d,id:rawId,a}:{d:Data,id:string,a:Actions}){
 const typed=safeDecode(rawId),same=(u:string)=>u.toLowerCase()===typed.toLowerCase()
@@ -11,8 +11,8 @@ const id=d.users.find(same)??typed
 const problem=!id?null:same(d.me)?{title:'This is you',text:'You can’t message yourself. Pick another maker to start a conversation.'}
   :isSampleMaker(id)?{title:'@'+id+' is a sample maker',text:sampleNote.maker}
   :!d.users.some(same)?{title:'No conversation here',text:'This member doesn’t exist or has left Remade.'}:null
-const params=new URLSearchParams(location.search),[query,Q]=useState(''),[ref,S]=useState(()=>d.items.find(x=>!x.topic&&!isSample(x.id)&&x.id===params.get('ref'))?.id||''),[message,M]=useState(params.has('proposal')?'Would you like to collaborate on combining our projects?':''),[busy,B]=useState(false),[status,T]=useState(''),[options,O]=useState(false),[found,F]=useState<string[]>([])
-const threads=d.events.filter(e=>e.kind==='message').sort((a,b)=>b.date-a.date),other=(e:EventRow)=>e.user===d.me?e.target:e.user,builds=d.items.filter(x=>!x.topic&&!x.draft&&!isSample(x.id)),shared=builds.find(x=>x.id===ref)
+const params=new URLSearchParams(location.search),[query,Q]=useState(''),[ref,S]=useState(()=>d.items.find(x=>!x.topic&&!isClosed(x.id)&&x.id===params.get('ref'))?.id||''),[message,M]=useState(params.has('proposal')?'Would you like to collaborate on combining our projects?':''),[busy,B]=useState(false),[status,T]=useState(''),[options,O]=useState(false),[found,F]=useState<string[]>([])
+const threads=d.events.filter(e=>e.kind==='message').sort((a,b)=>b.date-a.date),other=(e:EventRow)=>e.user===d.me?e.target:e.user,builds=d.items.filter(x=>!x.topic&&!x.draft&&!isClosed(x.id)),shared=builds.find(x=>x.id===ref)
 const unread=(u:string)=>d.events.some(x=>x.kind==='notice'&&!x.read&&x.ref===conversationRef(u)&&x.target===d.me)
 const names=Array.from(new Set([...(id&&!problem?[id]:[]),...threads.map(other),...(query?[...d.users,...found]:[])])).filter(u=>u&&u!==d.me&&!isSampleMaker(u)&&u.toLowerCase().includes(query.trim().toLowerCase()))
 // Look beyond the makers already on this page.

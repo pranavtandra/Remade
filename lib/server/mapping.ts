@@ -147,7 +147,8 @@ const RELATIONSHIP_KINDS: Record<string, string> = {
 };
 export const relationshipKind = (label: string) => RELATIONSHIP_KINDS[label] || "remade_from";
 
-const optionalNumber = (v: string) => (v.trim() === "" ? null : Number(v));
+/** Rounded to the decimals its column keeps, so what is sent equals what is stored (see justSaved). */
+const optionalNumber = (v: string, decimals = 0) => (v.trim() === "" ? null : Number(Number(v).toFixed(decimals)));
 
 /** Editable project columns for public.save_project(). Identity, lineage and images are passed separately. */
 export function toColumns(b: Item, visibility: "draft" | "published") {
@@ -181,11 +182,11 @@ export function toColumns(b: Item, visibility: "draft" | "published") {
     source: b.source,
     original_purpose: b.original,
     new_purpose: b.use,
-    kg: optionalNumber(b.kg),
+    kg: optionalNumber(b.kg, 3),
     weight_basis: b.basis === "Measured" ? "Measured" : "Estimated",
     tools: b.tools,
-    hours: optionalNumber(b.hours),
-    cost: optionalNumber(b.cost),
+    hours: optionalNumber(b.hours, 2),
+    cost: optionalNumber(b.cost, 2),
     level: b.level,
     notes: b.notes,
     purchased: b.purchased,

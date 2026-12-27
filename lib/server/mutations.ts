@@ -116,7 +116,7 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
   // credit are fixed once a post exists. Discussions carry no credit, like projects_prepare() for real ones.
   // Decided by the id alone, so posts that credit a sample stay editable after the samples are removed.
   const credit = !b.id && !b.topic && samplePost(b.credit) ? b.credit : null;
-  if (isSample(b.credit)) b.credit = "";
+  if (b.topic || isSample(b.credit)) b.credit = "";
   const samples = b.id ? [] : sources.flatMap((id) => samplePost(id) ?? []);
   if (!b.id && sources.filter(isSample).length > samples.length) fail("That sample project is no longer available.");
   const blocked = samples.find((x) => !allowed(x));

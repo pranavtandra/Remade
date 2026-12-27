@@ -12,7 +12,7 @@ import {
   isSample,
   sampleNote,
 } from "./model";
-import { MessageLink, SampleBadge, refuse } from "./social";
+import { MessageLink, SampleBadge, isClosed, refuse } from "./social";
 export function Badge({ x }: { x: Item }) {
   return (
     <a className={"badge " + x.community} href={"/" + x.community}>
@@ -91,7 +91,7 @@ export function CombinePage({
             <p>
               {x.specs} {x.requirements} · {x.license}
             </p>
-            <MessageLink a={{ me, auth }} user={x.user} about={x.id} sample={isSample(x.id)}>
+            <MessageLink a={{ me, auth }} user={x.user} about={x.id} sample={isClosed(x.id)}>
               Message @{x.user}
             </MessageLink>{" "}
             <button onClick={() => I(ids.filter((i) => i !== x.id))}>
@@ -193,7 +193,7 @@ export function Adoption({
         onClick={() =>
           d.me ? O(!open) : location.assign(auth("/build/" + x.id + "#adoption"))
         }
-        {...(isSample(x.id) ? refuse(sampleNote.post) : {})}
+        {...(isClosed(x.id) ? refuse(sampleNote.post) : {})}
       >
         Request Adoption
       </button>
