@@ -55,7 +55,7 @@ const compact=new Intl.NumberFormat('en',{notation:'compact'})
 /** A count as it fits a narrow button: 999, 1.2K, 35K, 889K, 1.5M (at most four characters below a billion). */
 export const formatCount=(n:number)=>compact.format(n)
 
-export type Lookup={title:string,href:string,group:string}
+export type Lookup={title:string,href:string,group:string,sample?:boolean}
 export function lookup(d:Data,term:string){
   const q=term.toLowerCase(),matches=(v:string)=>v.toLowerCase().includes(q)
   const out:Lookup[]=[]

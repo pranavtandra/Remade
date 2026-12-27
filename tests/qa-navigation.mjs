@@ -94,7 +94,8 @@ test("Guest direct entry, protected URLs and unavailable pages", async () => {
     "/create/nope",
   ]) {
     await go(p, path);
-    await p.getByText(/page is unavailable/).waitFor();
+    // An unknown recipient is explained inside the inbox, so the member can pick someone else.
+    await p.getByText(path.startsWith("/messages/") ? /doesn’t exist/ : /page is unavailable/).first().waitFor();
   }
 });
 test("Primary navigation, logo, more links, theme selection and system change", async () => {

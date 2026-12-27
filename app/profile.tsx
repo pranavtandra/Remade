@@ -1,7 +1,7 @@
 import { createClient } from "../lib/supabase/client";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import { Check, ChevronDown, FolderGit2, Link2 } from "lucide-react";
-import { Avatar, Menu } from "./social";
+import { Avatar, Menu, SampleBadge } from "./social";
 import { Totals } from "./community";
 import { countOf, software, type Data, type Item } from "./model";
 import styles from "./profile.module.css";
@@ -20,7 +20,9 @@ type Props = {
 };
 
 function Following({ user, data }: Pick<Props, "user" | "data">) {
-  const hosted = data.auth?.mode === "supabase";
+  // Sample makers have no rows to count; their number comes with the page.
+  const known = data.counts?.["following:" + user];
+  const hosted = data.auth?.mode === "supabase" && known === undefined;
   const [count, setCount] = useState<number | null>();
 
   useEffect(() => {
@@ -51,7 +53,7 @@ function Following({ user, data }: Pick<Props, "user" | "data">) {
 
   const total = hosted
     ? count
-    : data.events.filter((e) => e.kind === "follow" && e.user === user).length;
+    : (known ?? data.events.filter((e) => e.kind === "follow" && e.user === user).length);
   return (
     <span>
       <strong>{total === undefined ? "…" : (total ?? "—")}</strong> following
@@ -70,6 +72,7 @@ export default function Profile({
 }: Props) {
   const { items, events } = data;
   const owner = user === data.me;
+  const sample = data.profiles?.[user]?.sample;
   const viewer = owner ? data.auth?.viewer : undefined;
   const name = data.profiles?.[user]?.name || viewer?.displayName;
   const bio =
@@ -239,6 +242,7 @@ export default function Profile({
         <div className={styles.identity}>
           <h1>{user}</h1>
           {name && name !== user && <span>{name}</span>}
+          {sample && <SampleBadge />}
         </div>
         <div className={styles.about}>
           {bio && <p>{bio}</p>}
@@ -277,6 +281,12 @@ export default function Profile({
               upvotes
             </span>
           </div>
+          {sample && (
+            <p className="note">
+              A fictional maker with sample activity, so following and messages
+              are off. You can remake the projects.
+            </p>
+          )}
         </div>
         <div className={styles.actions}>
           {owner ? (

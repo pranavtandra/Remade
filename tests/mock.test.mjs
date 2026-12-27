@@ -2,14 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { blank } from "../app/model.ts";
+import { blank, isSample } from "../app/model.ts";
 import { dataset } from "../demo/dataset.mjs";
 
 registerHooks({
   resolve: (name, ctx, next) =>
     next(name.startsWith(".") && ctx.parentURL?.endsWith(".ts") && !/\.(ts|mjs)$/.test(name) ? name + ".ts" : name, ctx),
 });
-const { withMockPosts, withMockSuggestions, mockProjects, mockReplies, targetsMock } = await import("../lib/server/mock.ts");
+const { withMockPosts, withMockSuggestions, mockProjects, mockReplies, sampleRefusal, sampleFamily } = await import("../lib/server/mock.ts");
 
 const noBoard = () => ({ metrics: {}, total: 0, index: [], popular: [], makers: [], trending: { 1: [], 7: [], 30: [], "": [] }, questions: [] });
 const view = (extra) => ({ me: "", users: [], items: [], events: [], counts: {}, profiles: {}, demo: false, ...extra });
@@ -26,7 +26,7 @@ test("nothing is added unless the switch is on", () => {
   assert.equal(withMockPosts(empty, "/"), empty);
   assert.deepEqual(withMockSuggestions([], "nas"), []);
   assert.equal(mockProjects(new Set(), "home").length, 0);
-  assert.equal(targetsMock({ target: post("nas").id }), false);
+  assert.equal(sampleRefusal({ target: post("nas").id }), undefined);
 });
 
 test("feeds list, count, filter and page the mock posts", on(() => {
@@ -82,12 +82,51 @@ test("profiles, lists, search and recommendations include them", on(() => {
   assert.ok(mockProjects(new Set(["hardware"]), "home").every((x) => x.community === "software"));
 }));
 
-test("actions on them are recognised, others are not", on(() => {
-  assert.ok(targetsMock({ action: "event", kind: "vote", target: post("nas").id }));
-  assert.ok(targetsMock({ action: "event", kind: "follow", target: "priya.builds" }));
-  assert.ok(targetsMock({ action: "publish", item: { parent: "", extra: "x," + post("nas").id } }));
-  assert.ok(!targetsMock({ action: "event", kind: "vote", target: "11111111-1111-4111-8111-111111111111" }));
-  assert.ok(!targetsMock({ action: "publish", item: { parent: "", extra: "" } }));
+test("samples can be saved and remade; other actions on them are explained", on(() => {
+  const id = post("nas").id, comment = data.comments[0].id, member = "11111111-1111-4111-8111-111111111111";
+  for (const kind of ["vote", "comment", "interest", "poll", "report"]) assert.match(sampleRefusal({ action: "event", kind, target: id }), /sample post/);
+  assert.match(sampleRefusal({ action: "event", kind: "vote", target: comment }), /sample post/);
+  assert.match(sampleRefusal({ action: "delete", target: id }), /sample post/);
+  assert.match(sampleRefusal({ action: "event", kind: "message", target: "someone", ref: id }), /attached/);
+  assert.equal(sampleRefusal({ action: "event", kind: "save", target: id }), undefined);
+  assert.equal(sampleRefusal({ action: "publish", item: { parent: id } }), undefined);
+  assert.equal(sampleRefusal({ action: "event", kind: "vote", target: member }), undefined);
+}));
+
+test("only sample ids and makers without an account are marked as samples", on(() => {
+  for (const { item } of data.posts) assert.ok(isSample(item.id));
+  for (let i = 0; i < 200; i++) assert.ok(!isSample(crypto.randomUUID()));
+  assert.equal(withMockPosts(view(), "/profile/priya.builds").profiles["priya.builds"].sample, true);
+  // A member with the same name keeps their own profile, posts and numbers.
+  const real = { name: "Real Priya", avatar: "" };
+  const page = withMockPosts(view({ users: ["Priya.Builds"], profiles: { "Priya.Builds": real }, counts: { "follow:Priya.Builds": 2 } }), "/profile/priya.builds");
+  assert.deepEqual(page.profiles, { "Priya.Builds": real });
+  assert.equal(page.items.length, 0);
+  assert.equal(page.counts["follow:Priya.Builds"], 2);
+  assert.equal(withMockPosts(view(), "/messages/priya.builds").profiles["priya.builds"].sample, true);
+  assert.ok(withMockSuggestions([], "priya").every((x) => x.sample));
+}));
+
+test("a member's remake joins the sample's family, counts and the pages that credit it", on(() => {
+  const source = post("nas");
+  const mine = { ...blank, id: "11111111-1111-4111-8111-111111111111", title: "Mine", user: "owner", parent: source.id, community: "hardware", date: Date.now(), photos: [] };
+  const fictional = data.posts.filter((p) => [p.item.parent, ...p.item.extra.split(",")].includes(source.id)).length;
+  const board = { ...noBoard(), metrics: { [mine.id]: { votes: 0, replies: 0, remakes: 0 } }, total: 1, index: [mine] };
+  const out = withMockPosts(view({ items: [mine], board }), "/?limit=60");
+  assert.equal(out.board.metrics[source.id].remakes, fictional + 1);
+  // The remake's own page has the whole tree; a page listing it still names its source.
+  const ids = withMockPosts(view({ items: [mine] }), "/build/" + mine.id).items.map((x) => x.id);
+  assert.equal(ids[0], mine.id);
+  for (const id of sampleFamily([source.id])) assert.ok(ids.includes(id));
+  assert.ok(withMockPosts(view({ items: [mine] }), "/profile/owner").items.some((x) => x.id === source.id));
+  assert.ok(withMockPosts(view(), "/new?parents=" + source.id).items.some((x) => x.id === source.id));
+}));
+
+test("saved samples appear in the member's own collection only", on(() => {
+  const saved = { me: "owner", users: ["owner"], events: [{ id: "1", kind: "save", user: "owner", target: post("nas").id, body: "", ref: "", date: 0 }] };
+  assert.deepEqual(withMockPosts(view(saved), "/collections").items.map((x) => x.id), [post("nas").id]);
+  assert.deepEqual(withMockPosts(view(saved), "/profile/owner").items.map((x) => x.id), [post("nas").id]);
+  assert.equal(withMockPosts(view({ ...saved, users: ["other"] }), "/profile/other").items.length, 0);
 }));
 
 test("filler voter accounts never appear", on(() => {

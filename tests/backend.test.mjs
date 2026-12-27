@@ -300,7 +300,7 @@ test("family members retain full match fields and malformed analysis values neve
   scenario(t, ({ table, params }) => {
     if (table === "projects") return [{ id: params.get("id") === "eq." + id ? id : peerId, kind: "project",
       ...(params.get("select").includes("reuse") && { reuse: "Portable code" }) }];
-    if (["project_family", "match_candidates"].includes(table)) return [{ id: peerId }];
+    if (["lineage_family", "match_candidates"].includes(table)) return [{ id: peerId }];
     if (table === "project_analysis" && params.get("project_id") === "eq." + id)
       return [{ analysis: { inputs: "USB", outputs: { invalid: true } } }];
   });

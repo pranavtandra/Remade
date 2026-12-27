@@ -85,6 +85,26 @@ export default function Editor({
     [importing, setImporting] = useState(false),
     [preview,P]=useState(false),[busy,B]=useState(false),[progress,U]=useState(0),[saved,S]=useState(true),[msg,X]=useState('')
   const pending = busy || importing || progress > 0;
+  // After a successful save the form stays busy until the next page opens, so a second click cannot publish a
+  // copy. A page restored by Back would still be busy, so it starts over.
+  const done = useRef(false), sending = useRef(false);
+  useEffect(() => {
+    const restored = (e: PageTransitionEvent) => { if (e.persisted && done.current) location.reload(); };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+  /** Sends the post once. Later clicks wait for the reply, and after success for the next page. */
+  async function submit(send: () => Promise<boolean>, failed: string) {
+    if (sending.current) return;
+    sending.current = true;
+    B(true); X("");
+    try {
+      if (done.current = await send()) clearDraft();
+      else X(failed);
+    } finally {
+      if (!done.current) { sending.current = false; B(false); }
+    }
+  }
 const sw=software(b),community=asCommunity(b.community)??'hardware',type=postType(b),types=typesFor(b),locked=kindLocked(b)
 
   useEffect(() => {
@@ -160,8 +180,7 @@ e.preventDefault()
 if(pending)return
 const item = submission(b), error = validation(item)
 if(error)return X(error)
-B(true);X('')
-try{if(await save(item))clearDraft();else X('Not published. Check the issue above and try again.')}finally{B(false)}
+await submit(()=>save(item),'Not published. Check the issue above and try again.')
 }}>
 <h1>{b.id?'Edit post':b.extra?'Combine projects':b.parent?'Remake this build':'New post'}</h1>
 <p role="status">{initial.draft?'Private draft · only you can see it. ':''}{saved?'Changes saved on this device':'Draft storage full. Keep this page open.'}</p>
@@ -422,10 +441,7 @@ try{if(await save(item))clearDraft();else X('Not published. Check the issue abov
   }}>Save &amp; exit</button>
   {saveDraft && (!initial.id || initial.draft) && <button className="btn" type="button" disabled={pending} onClick={async () => {
     if (!b.title.trim() || !b.summary.trim()) return X("Add a title and description to save a draft.");
-    B(true); X("");
-    try {
-      if (await saveDraft(submission(b))) clearDraft();
-    } finally { B(false); }
+    await submit(() => saveDraft(submission(b)), "Draft not saved. Check the issue above and try again.");
   }}>Save draft</button>}
   {remove && initial.id && <button className="btn danger" type="button" disabled={pending} onClick={async () => {
     if (confirm("Delete this post permanently? Comments, votes and photos are removed. This cannot be undone.")) {

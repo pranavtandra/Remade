@@ -1,5 +1,5 @@
 "use client";
-import {Reaction,Author} from './social'
+import {Reaction,Author,MessageLink,SampleBadge,isSampleMaker,toast} from './social'
 import Board,{Post,Empty,Labels,} from './board'
 import Profile from './profile'
 import Shell from './shell'
@@ -7,7 +7,7 @@ import {Inbox,Notifications} from './inbox'
 import Project,{Matches,Facts} from './project'
 import {Thumbnail} from './art'
 
-import { allowed, software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
+import { allowed, isSample, sampleNote, software, asCommunity, draftDefaults, countOf, safeDecode, type Community } from "./model";
 import { safeNext } from "../lib/redirect";
 import { SignIn, SignUp, ForgotPassword, ResetPassword, ProfileForm, AccountSettings, signOut, type ProfileInput } from "./auth";
 import { createClient } from "../lib/supabase/client";
@@ -156,6 +156,10 @@ export default function Page() {
     return me ? path : "/login?next=" + encodeURIComponent(path);
   }
   function act(kind: string, target: string, body = "", ref = "") {
+    // Samples explain themselves before anyone is asked to sign in for something they cannot do.
+    const refusal = isSample(target) && kind !== "save" ? sampleNote.post
+      : ["follow", "message", "quiet", "block"].includes(kind) && isSampleMaker(target) ? sampleNote.maker : "";
+    if (refusal) return void toast(refusal);
     if (!me) {
       // Come back to the same feed position after signing in.
       try { sessionStorage.restoreFeed = location.pathname + location.search; } catch {}
@@ -175,9 +179,7 @@ export default function Page() {
     return u === me ? null : (
       <>
         <Reaction a={a} id={u} kind="follow"/>
-        <a className="btn" href={auth("/messages/" + u + "?ref=" + ref)}>
-          Message
-        </a>
+        <MessageLink a={a} user={u} about={ref} className="btn">Message</MessageLink>
       </>
     );
   }
@@ -227,15 +229,14 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
         </>
       );
     }
-    const unavailable = <Empty><a href="/">This page is unavailable. Return home →</a></Empty>;
+    const unavailable = <Unavailable />;
     if (location.pathname.split("/").length > 4 ||
         (mode && (!["workshop", "build"].includes(page) || !["edit","remake","lineage"].includes(mode))) ||
         (id && !["build","workshop","matches","compare","profile","materials","messages","create"].includes(page)) ||
         (page === "create" && id && !asCommunity(id)) ||
         (page === "workshop" && id && id !== "create" && !b) ||
         (mode === "edit" && (!b || (b.user !== me && b.maintainer !== me))) ||
-        (mode === "remake" && (!b || !allowed(b))) ||
-        (page === "messages" && id && (safeDecode(id) === me || !data!.users.includes(safeDecode(id))))) return unavailable;
+        (mode === "remake" && (!b || !allowed(b)))) return unavailable;
     if (b?.draft && ["build", "workshop", "compare", "matches"].includes(page) && mode !== "edit") {
       if (b.user !== me || mode || page === "compare" || page === "matches") return unavailable;
       location.replace(url(b) + "/edit");
@@ -244,7 +245,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
     if ((page === "create" || page === "new") && sources.some(id => !builds.some(x => x.id === id && allowed(x) && !x.draft)))
       return unavailable;
     if (page === "combine")
-      return <CombinePage items={builds} start={sources} auth={auth} />;
+      return <CombinePage items={builds.filter((x) => !x.draft)} start={sources} me={me} auth={auth} />;
 
     if (page === "login" || page === "signup") {
       let reg = page === "signup";
@@ -413,7 +414,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               .filter((x) => x !== b)
               .map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.title}
+                  {x.title}{isSample(x.id) ? " · Sample" : ""}
                 </option>
               ))}
           </select>
@@ -424,7 +425,7 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
                 <h2>
                   <a href={url(x)}>{x.title}</a>
                 </h2>
-                {author(x.user)}
+                <p className="row">{author(x.user)}{isSample(x.id) && <SampleBadge />}</p>
                 <p>{x.summary}</p>
                 <Labels x={x}/>
                 <Facts x={x}/>
@@ -506,8 +507,8 @@ function card(x:Item,extra?:ReactNode){return <Post key={x.id} x={x} a={a} items
               </label>
             ) : (
               <small>
-                Manual matching · Photo analysis requires sign-in and a
-                configured OpenAI key.
+                Type your materials to match them. Photo matching isn’t
+                available on this site.
               </small>
             )}
             {identifying && <p role="status">Identifying materials…</p>}
@@ -645,6 +646,7 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
           <p>
             {demo ? "Fictional demo · " : ""} Completed builds only. Unknown
             weights excluded from totals.
+            {builds.some((x) => isSample(x.id)) && " Includes " + builds.filter((x) => isSample(x.id)).length + " sample projects and their fictional numbers."}
           </p>
           <div className="compare">
             {["Community", "Personal"].map((t, i) => {
@@ -657,7 +659,7 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
               return (
                 <div className="panel" key={t}>
                   <h2>{t}</h2>
-                  <h1>{impact(arr, "Measured")} kg measured</h1>
+                  <p className="figure">{impact(arr, "Measured")} kg measured</p>
                   <h3>{impact(arr, "Estimated")} kg estimated</h3>
                   <p>
                     {arr.length} builds · {new Set(arr.map((x) => x.user)).size}{" "}
@@ -741,7 +743,7 @@ if(page==="notifications")return <Notifications d={data!} a={a} read={()=>reques
       );
     if(page==='materials'&&id)return <><h1>{safeDecode(id)}</h1>{grid(builds.filter(x=>split(x.materials).some(m=>m.toLowerCase()===safeDecode(id).toLowerCase())))}</>
 if (page === "topics" && data?.board) return <Topics topics={data.board.popular} />;
-return data?.board?<Board d={data} a={a} reload={()=>request()}/>:<Empty><a href="/">This page is unavailable. Return home →</a></Empty>
+return data?.board?<Board d={data} a={a} reload={()=>request()}/>:<Unavailable />
 }
 const node = view();
   const full = isValidElement(node) && (node.type === Board || node.type === Project || node.type === Inbox);
@@ -789,6 +791,17 @@ function Loading({ error, retry }: { error: string; retry: () => void }) {
         </main>
       </div>
     </div>
+  );
+}
+
+/** A wrong address, or a post that was removed or is not public. */
+function Unavailable() {
+  return (
+    <Empty>
+      <h1>This page is unavailable</h1>
+      <p>It may have been removed or made private, or the address is wrong.</p>
+      <div className="row"><a className="primary" href="/">Return home</a><a className="btn" href="/explore">Explore projects</a></div>
+    </Empty>
   );
 }
 

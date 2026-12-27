@@ -6,10 +6,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
-import { blank, isGithubRepo, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, software, split, threadKey, type Item } from "../../app/model";
+import { allowed, blank, isGithubRepo, isNoticeType, safeDecode, USERNAME_PATTERN, lines, parents, reportReasons, sampleNote, software, split, threadKey, type Item } from "../../app/model";
 import { supabaseUrl } from "../supabase/env";
 import { bestEffort } from "../errors";
 import { friendlyError, isUuid, relationshipKind, splitStepTarget, toColumns } from "./mapping";
+import { isSampleMaker, samplePost } from "./mock";
 import type { Ctx } from "./views";
 
 export class UserError extends Error {}
@@ -106,6 +107,14 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
   const sources = parents(b);
   if (sources.length > 10 || sources.some((k) => !isUuid(k)) || new Set(sources).size !== sources.length) fail("Invalid edit or parent.");
 
+  // Samples have no row to reference, so their credit is recorded separately (save_remake). Sources and
+  // credit are fixed once a post exists.
+  const credit = samplePost(b.credit) ? b.credit : null;
+  if (credit) b.credit = "";
+  const samples = b.id ? [] : sources.flatMap((id) => samplePost(id) ?? []);
+  const blocked = samples.find((x) => !allowed(x));
+  if (blocked) fail("The creator of " + blocked.title + " does not allow remakes.");
+
   type Existing = { visibility: string; owner_id: string; license: string; permission: string; images: { storage_path: string | null }[] };
   let old: Existing | null = null;
   if (b.id) {
@@ -115,18 +124,19 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
     // Only the creator sets license and remake permission; a maintainer's edit keeps the creator's terms.
     if (old.owner_id !== ctx.viewer!.id) Object.assign(b, { license: old.license, permission: old.permission });
   }
+  if (!b.id) {
+    const repeated = await justSaved(ctx, b, visibility);
+    if (repeated) return repeated;
+  }
   const uploaded: string[] = [];
   try {
     const images = await storeImages(ctx, b.photos, uploaded);
     // A published post stays published when edited; "Save draft" only applies to new or draft posts.
     const target = (old as Existing | null)?.visibility === "published" ? "published" : visibility;
-    const { data } = check(await ctx.sb.rpc("save_project", {
-      p: toColumns(b, target),
-      p_parents: b.id ? [] : sources,
-      p_kind: relationshipKind(b.relationship),
-      p_images: images,
-      p_change: b.change,
-    }), "Not published. Check the fields and try again.");
+    const shared = { p: toColumns(b, target), p_kind: relationshipKind(b.relationship), p_images: images, p_change: b.change };
+    const { data } = check(await (samples.length || (credit && !b.id)
+      ? ctx.sb.rpc("save_remake", { ...shared, p_sources: sources, p_credit: credit })
+      : ctx.sb.rpc("save_project", { ...shared, p_parents: b.id ? [] : sources })), "Not published. Check the fields and try again.");
     if (!isUuid(data)) throw new Error("Missing saved project");
     const kept = new Set(images.map((i) => i.path));
     const previous = old as Existing | null;
@@ -136,6 +146,18 @@ async function save(ctx: Ctx, raw: unknown, visibility: "draft" | "published") {
     await tidyFiles(ctx, uploaded);
     throw e;
   }
+}
+
+/**
+ * The post an identical submission created moments ago. A retry after a lost reply, or a second tab,
+ * then opens that post instead of publishing a copy.
+ */
+async function justSaved(ctx: Ctx, b: Item, visibility: string) {
+  const { data } = await ctx.sb.from("projects").select("id")
+    .eq("owner_id", ctx.viewer!.id).eq("community", b.community).eq("kind", b.topic ? "discussion" : "project").eq("visibility", visibility)
+    .eq("title", b.title.trim()).eq("summary", b.summary.trim()).eq("change_note", b.change)
+    .gte("created_at", new Date(Date.now() - 120_000).toISOString()).limit(1).throwOnError();
+  return (data as { id: string }[] | null)?.[0]?.id;
 }
 
 /**
@@ -159,7 +181,7 @@ async function remove(ctx: Ctx, id: unknown) {
 async function profileId(ctx: Ctx, username: string) {
   if (!USERNAME_PATTERN.test(username)) fail("Unknown member.");
   const { data } = await ctx.sb.from("profiles").select("id").ilike("username", username.replace(/[\\%_]/g, (c) => "\\" + c)).maybeSingle().throwOnError();
-  if (!data) fail("Unknown member.");
+  if (!data) fail(isSampleMaker(username) ? sampleNote.maker : "This member doesn't exist or has left Remade.");
   return data!.id as string;
 }
 
@@ -269,6 +291,7 @@ async function event(ctx: Ctx, input: unknown) {
     }
     case "save": {
       if (!isUuid(target)) fail("Unknown post.");
+      if (samplePost(target)) return toggle(ctx, "sample_bookmarks", { sample_id: target, user_id: v.id }, selected);
       const { count } = await sb.from("projects").select("id", { count: "exact", head: true }).eq("id", target).throwOnError();
       if (!count) fail("Only posts can be saved.");
       return toggle(ctx, "bookmarks", { project_id: target, user_id: v.id }, selected);

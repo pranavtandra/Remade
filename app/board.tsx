@@ -2,8 +2,8 @@ import {Recommendations} from "./recommendations"
 import {useState,useEffect,useRef,useId,type ReactNode} from 'react'
 import {MessageSquare,RefreshCw,GitFork,SlidersHorizontal,LayoutGrid,List,ArrowRight,Compass} from 'lucide-react'
 import {Thumbnail} from './art'
-import {Author,Avatar,More,Reaction,Dialog,isHidden,type Actions} from './social'
-import {allowed,lineage,link,tagsFor,TREND_RANGES,type Item,type IndexItem,type Data,type BoardMeta} from './model'
+import {Author,Avatar,More,Reaction,Dialog,SampleBadge,isHidden,type Actions} from './social'
+import {allowed,isSample,lineage,link,tagsFor,TREND_RANGES,type Item,type IndexItem,type Data,type BoardMeta} from './model'
 import {ago,formatCount,TOOLBAR_SORTS,SORTS,VIEW_OPTIONS,PERIODS,FILTER_FIELDS,HIDDEN_PARAMS} from './board-data'
 
 export function Labels({x}:{x:Item}){return <div className="labels">{tagsFor(x).slice(0,3).map(t=><a key={t} href={'/search?tag='+encodeURIComponent(t)}>{t}</a>)}</div>}
@@ -15,7 +15,7 @@ export function Remakes({x,items,a,action}:{x:Item,items:IndexItem[],a:Actions,a
 const [open,O]=useState(false),{sources,remakes,related}=lineage(x,items),n=remakes.length
 const rows:[string,IndexItem][]=[...sources.map(y=>['Source',y] as [string,IndexItem]),['Current',x],...remakes.map(y=>['Remake',y] as [string,IndexItem]),...related.map(y=>['Related',y] as [string,IndexItem])]
 return <><button className="remake" onClick={()=>O(true)} aria-label={action?'Remake · '+n+' remake'+(n===1?'':'s'):n+' remakes'}>{action?<><RefreshCw aria-hidden="true"/><span>Remake</span></>:<><GitFork aria-hidden="true"/>{n} <span>Remake{n===1?'':'s'}</span></>}</button>
-{open&&<Dialog close={()=>O(false)} title="Project lineage">{rows.map(([role,y])=><p key={y.id} className="lineage-row"><span className="muted">{role}</span><a href={link(y)}><b>{y.title}</b> by @{y.user}</a></p>)}{!n&&<p className="muted">Be the first to take this project further.</p>}<div className="row">{allowed(x)&&<a className="primary" href={a.auth(link(x)+'/remake')}>Remake this build</a>}<a className="btn" href={link(x)+'/lineage'}>View full lineage</a></div></Dialog>}</>}
+{open&&<Dialog close={()=>O(false)} title="Project lineage">{rows.map(([role,y])=><p key={y.id} className="lineage-row"><span className="muted">{role}</span><a href={link(y)}><b>{y.title}</b> by @{y.user}{isSample(y.id)&&<SampleBadge/>}</a></p>)}{!n&&<p className="muted">Be the first to take this project further.</p>}<div className="row">{allowed(x)&&<a className="primary" href={a.auth(link(x)+'/remake')}>Remake this build</a>}<a className="btn" href={link(x)+'/lineage'}>View full lineage</a></div></Dialog>}</>}
 
 /**
  * One project in a feed, as a card: upvote column, cover image, then byline, title, description and actions.
@@ -29,7 +29,7 @@ return <article className="post">
 <div className="vote-col">{!x.draft&&<Reaction a={a} id={x.id} count={votes}/>}</div>
 <a className="thumb" href={path} tabIndex={-1} aria-hidden="true"><Thumbnail x={x}/></a>
 <div className="post-main">
-<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a className="post-author" href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a className="post-community" href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}</p><More a={a} user={x.user} id={x.id} href={path} edit={x.draft?path:path+'/edit'} x={x}/></div>
+<div className="post-head"><Avatar user={x.user} size={24}/><p className="meta"><a className="post-author" href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time><span aria-hidden="true">·</span><a className="post-community" href={'/'+x.community}>m/{x.community}</a>{x.draft&&<span className="draft-badge">Draft</span>}{isSample(x.id)&&<SampleBadge/>}</p><More a={a} user={x.user} id={x.id} href={path} edit={x.draft?path:path+'/edit'} x={x}/></div>
 <h2 className="post-title"><a href={path}>{x.title}</a></h2>
 {x.summary&&<p className="excerpt">{x.summary}</p>}
 {extra&&<div className="post-extra">{extra}</div>}
@@ -97,6 +97,7 @@ return <div className="split board">
 <button className="icon" aria-label="Grid view" aria-pressed={view==='grid'} onClick={()=>choose('grid')}><LayoutGrid/></button>
 </div></div>
 <div className="feed" ref={feed} tabIndex={0} aria-label="Project feed" aria-busy={loading}>
+{!c&&!q&&page!=='explore'&&page!=='search'&&<h1 className="sr-only">Projects</h1>}
 {c&&<div className="feed-head"><div><h1>m/{c}</h1><p className="muted">{c==='software'?'Abandoned code, revived and maintained.':'Discarded hardware, rebuilt for a new job.'}</p>
 <p className="quick">{c==='software'?softwareLinks.map(([label,show])=><a key={show} href={href('show',show)}>{label}</a>):<><a href="/discover">What can I make?</a><a href={a.auth('/inventory')}>My materials</a><a href="/materials">All materials</a></>}</p></div>
 <div className="row"><button className={a.has('join',c)?'btn':'primary'} onClick={()=>a.act('join',c)}>{a.has('join',c)?'Joined':'Join'}</button><button className="btn" onClick={()=>a.act('mute',c)}>{a.has('mute',c)?'Unmute':'Mute'}</button></div></div>}
@@ -129,8 +130,8 @@ function NeedsHelp({board,a}:{board:BoardMeta,a:Actions}){
   const heading=useId()
   const list=board.questions||[]
   return <section className="needs-help" aria-labelledby={heading}><h2 id={heading}>Needs help</h2>
-  {list.length?<ul className="questions">{list.map(x=><li key={x.id}><Avatar user={x.user} size={36}/><div><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time></p>
+  {list.length?<ul className="questions">{list.map(x=><li key={x.id}><Avatar user={x.user} size={36}/><div><p className="meta"><a href={'/profile/'+x.user}>{x.user}</a><span aria-hidden="true">·</span><time dateTime={new Date(x.date).toISOString()}>{ago(x.date)}</time>{isSample(x.id)&&<SampleBadge/>}</p>
   <a className="question" href={link(x)}>{x.title}</a>
-  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{formatCount(x.replies)} {x.replies===1?'reply':'replies'}</a><a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a></p></div></li>)}</ul>
+  <p className="q-actions"><a href={link(x)+'?comments=1#discussion'}><MessageSquare aria-hidden="true"/>{formatCount(x.replies)} {x.replies===1?'reply':'replies'}</a>{!isSample(x.id)&&<a className="q-reply" href={a.auth(link(x)+'?reply=1#discussion')} aria-label={'Reply to '+x.title}>Reply</a>}</p></div></li>)}</ul>
   :<p className="muted empty-side">No open questions right now.</p>}
   <a className="see-all" href="/?sort=Needs+help&show=Discussions">See all questions<ArrowRight aria-hidden="true"/></a></section>}

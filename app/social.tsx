@@ -1,7 +1,7 @@
 import {useState,useEffect,useLayoutEffect,useRef,useId,type ReactNode,type CSSProperties} from 'react'
 import {createPortal} from 'react-dom'
 import {ArrowUp,Bookmark,Ellipsis,X,Search,Share2,Link2,GitFork,Combine,Waypoints,HandHelping,Flag,Pencil,Trash2} from 'lucide-react'
-import {type Data,type Item,type IndexItem,type PublicProfile,reportReasons,allowed,link} from './model'
+import {type Data,type Item,type IndexItem,type PublicProfile,reportReasons,allowed,link,isSample,sampleNote,messageHref} from './model'
 import {api,copy} from './client'
 import {trustedAvatar} from '../lib/supabase/env'
 import {formatCount,type Lookup} from './board-data'
@@ -16,7 +16,7 @@ const TOAST='remade:toast'
 export function toast(message:string){window.dispatchEvent(new CustomEvent(TOAST,{detail:message}))}
 export function Toaster(){
   const [msg,M]=useState('')
-  useEffect(()=>{let t:ReturnType<typeof setTimeout>;const show=(e:Event)=>{M((e as CustomEvent<string>).detail);clearTimeout(t);t=setTimeout(()=>M(''),2400)};window.addEventListener(TOAST,show);return()=>{window.removeEventListener(TOAST,show);clearTimeout(t)}},[])
+  useEffect(()=>{let t:ReturnType<typeof setTimeout>;const show=(e:Event)=>{M((e as CustomEvent<string>).detail);clearTimeout(t);const text=(e as CustomEvent<string>).detail;t=setTimeout(()=>M(''),Math.max(2400,text.length*60))};window.addEventListener(TOAST,show);return()=>{window.removeEventListener(TOAST,show);clearTimeout(t)}},[])
   return <div className="toast" role="status" aria-live="polite" data-open={!!msg||undefined}>{msg}</div>}
 
 /* ---------- Avatars ---------- */
@@ -28,6 +28,21 @@ export function setProfiles(p?:Record<string,PublicProfile>){profileRegistry=p||
 /** The one avatar for a member, the same everywhere. Decorative; pair it with the name. */
 export function Avatar({user,size}:{user:string,size?:number}){const src=profileRegistry[user]?.avatar,style=size?{width:size,height:size,fontSize:Math.round(size*.42)}:undefined;if(src&&trustedAvatar(src))return <img className="avatar" src={src} alt="" aria-hidden="true" width={size||34} height={size||34} loading="lazy" style={style}/>;return <span className="avatar" aria-hidden="true" style={{background:AVATAR_TONES[(user.charCodeAt(0)||0)%AVATAR_TONES.length],...style}}>{user[0]?.toUpperCase()}</span>}
 export function Author({user}:{user:string}){return <a className="person" href={'/profile/'+user}><Avatar user={user}/>{user}</a>}
+
+/* ---------- Samples: fictional posts and makers built into the site ---------- */
+/** Whether this maker is fictional. Known from the server's member lookup, so a real account is never marked. */
+export const isSampleMaker=(user:string)=>!!profileRegistry[user]?.sample
+export function SampleBadge(){return <span className="sample-badge" title="Fictional example that comes with Remade">Sample</span>}
+/** Props for a control that a sample keeps visible but cannot offer: it says why instead of acting. */
+export const refuse=(why:string)=>({'aria-disabled':true,title:why,onClick:()=>toast(why)}) as const
+/**
+ * The one way to open a conversation. Renders nothing for the viewer themself, and an explanation instead of
+ * a link when the maker is a sample. `about` is a post to discuss; `sample` marks makers of a known sample post.
+ */
+export function MessageLink({a,user,about='',proposal,className,label,sample,children}:{a:Pick<Actions,'me'|'auth'>,user:string,about?:string,proposal?:boolean,className?:string,label?:string,sample?:boolean,children:ReactNode}){
+  if(user===a.me)return null
+  if(sample||isSampleMaker(user))return <button type="button" className={className} aria-label={label} {...refuse(sampleNote.maker)}>{children}</button>
+  return <a className={className} aria-label={label} href={a.auth(messageHref(user,isSample(about)?'':about,proposal))}>{children}</a>}
 
 /* ---------- Dropdown menu ---------- */
 /**
@@ -82,7 +97,8 @@ return <dialog ref={ref} aria-label={title} onCancel={close} onClick={e=>{if(e.t
 /** Upvote, Save or Follow toggle. `label` adds the visible word next to the save icon (feed rows). */
 export function Reaction({a,id,kind='vote',count=0,label}:{a:Actions,id:string,kind?:string,count?:number,label?:boolean}){
 let [busy,B]=useState(false),selected=a.has(kind,id),active=busy?!selected:selected,n=count+Number(active)-Number(selected)
-return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}}>{kind==='vote'?<><ArrowUp aria-hidden="true"/><span title={n>=1000?n.toLocaleString('en'):undefined}>{formatCount(n)}</span></>:kind==='save'?<><Bookmark aria-hidden="true" fill={active?'currentColor':'none'}/>{label&&<span>{active?'Saved':'Save'}</span>}</>:active?'Following':'Follow'}</button>}
+const off=kind==='vote'&&isSample(id)?sampleNote.post:kind==='follow'&&isSampleMaker(id)?sampleNote.maker:''
+return <button className={'reaction '+kind} aria-label={kind==='vote'?'Upvote':kind==='save'?'Save':'Follow'} aria-pressed={active} disabled={busy} onClick={async()=>{if(busy)return;B(true);try{await a.act(kind,id)}finally{B(false)}}} {...(off?refuse(off):{})}>{kind==='vote'?<><ArrowUp aria-hidden="true"/><span title={n>=1000?n.toLocaleString('en'):undefined}>{formatCount(n)}</span></>:kind==='save'?<><Bookmark aria-hidden="true" fill={active?'currentColor':'none'}/>{label&&<span>{active?'Saved':'Save'}</span>}</>:active?'Following':'Follow'}</button>}
 
 /** Share a URL: the native share sheet on touch devices, otherwise copy it. */
 export async function share(title:string,href:string){const full=location.origin+href;if(navigator.share&&matchMedia('(pointer:coarse)').matches){try{await navigator.share({title,url:full})}catch{}}else toast(await copy(full)?'Link copied':full)}
@@ -101,10 +117,10 @@ export function More({a,id,user,href,edit,x}:{a:Actions,id:string,user:string,hr
     {project&&go('lineage',<Waypoints/>,'View lineage',link(x)+'/lineage')}
     {project&&go('matches',<GitFork/>,'Find matching projects',link(x)+'#matches')}
     {project&&allowed(x)&&go('combine',<Combine/>,'Combine with another project','/combine?parents='+x.id)}
-    {project&&x.community==='software'&&x.status==='Open for Adoption'&&user!==a.me&&go('adopt',<HandHelping/>,'Request adoption',a.auth(link(x)+'#adoption'))}
+    {project&&x.community==='software'&&x.status==='Open for Adoption'&&!isSample(x.id)&&user!==a.me&&go('adopt',<HandHelping/>,'Request adoption',a.auth(link(x)+'#adoption'))}
     {edit&&a.me&&(a.me===user||maintainer)&&go('edit',<Pencil/>,'Edit',edit)}
     {x&&a.request&&a.me===user&&item('delete',<Trash2/>,'Delete',async()=>{close();if(confirm('Delete “'+x.title+'”? This cannot be undone.')&&await a.request?.({action:'delete',target:x.id}))location.href='/profile/'+a.me})}
-    {user!==a.me&&item('report',<Flag/>,'Report or mute…',()=>{close();R(true)})}
+    {user!==a.me&&!isSample(id)&&item('report',<Flag/>,'Report or mute…',()=>{close();R(true)})}
   </>}</Menu>
   {report&&<Dialog title="Report or mute" close={()=>R(false)}><div className="options"><Moderation a={a} user={user} target={id} href={href}/></div></Dialog>}</>}
 
@@ -126,4 +142,4 @@ function remember(){
   try {if(q.trim())localStorage.setItem(storageKey,JSON.stringify([...new Set([q,...recent()])].slice(0,4)))}
   catch { /* Searching still works without browser storage. */ }
 }
-return <form className="finder" action="/search" role="search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}} onSubmit={e=>{remember();if(open&&rows[index]){e.preventDefault();location.href=rows[index].href}}}><Search aria-hidden="true"/><input ref={ref} name="q" role="combobox" aria-autocomplete="list" aria-controls={open&&rows.length?listId:undefined} aria-expanded={open&&rows.length>0} aria-activedescendant={active} aria-label="Search Remade" aria-keyshortcuts="Control+K Meta+K /" autoComplete="off" placeholder="Search remade (projects, code, hardware, people)..." value={q} onFocus={()=>O(true)} onChange={e=>{Q(e.target.value);R([]);I(-1);O(true)}} onKeyDown={e=>{if(e.key==='Escape'){O(false);I(-1)}if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows.length){e.preventDefault();O(true);let i=Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowDown'?1:-1)));I(i);document.getElementById(optionId(i))?.scrollIntoView({block:'nearest'})}}}/>{q&&<button type="button" className="clear" aria-label="Clear search" onClick={()=>{Q('');R([]);I(-1);O(true);ref.current?.focus()}}><X/></button>}{open&&rows.length>0&&<div className="suggestions" id={listId} role="listbox" aria-label="Search suggestions">{groups.map(({g,rows:list})=><div key={g} role="group" aria-labelledby={uid+g}><b id={uid+g}>{g}</b>{list.map(({r,i})=><a key={i} id={optionId(i)} role="option" aria-selected={index===i} className={index===i?'active':''} onClick={remember} href={r.href}>{r.title}</a>)}</div>)}</div>}</form>}
+return <form className="finder" action="/search" role="search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))O(false)}} onSubmit={e=>{remember();if(open&&rows[index]){e.preventDefault();location.href=rows[index].href}}}><Search aria-hidden="true"/><input ref={ref} name="q" role="combobox" aria-autocomplete="list" aria-controls={open&&rows.length?listId:undefined} aria-expanded={open&&rows.length>0} aria-activedescendant={active} aria-label="Search Remade" aria-keyshortcuts="Control+K Meta+K /" autoComplete="off" placeholder="Search remade (projects, code, hardware, people)..." value={q} onFocus={()=>O(true)} onChange={e=>{Q(e.target.value);R([]);I(-1);O(true)}} onKeyDown={e=>{if(e.key==='Escape'){O(false);I(-1)}if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows.length){e.preventDefault();O(true);let i=Math.max(0,Math.min(rows.length-1,index+(e.key==='ArrowDown'?1:-1)));I(i);document.getElementById(optionId(i))?.scrollIntoView({block:'nearest'})}}}/>{q&&<button type="button" className="clear" aria-label="Clear search" onClick={()=>{Q('');R([]);I(-1);O(true);ref.current?.focus()}}><X/></button>}{open&&rows.length>0&&<div className="suggestions" id={listId} role="listbox" aria-label="Search suggestions">{groups.map(({g,rows:list})=><div key={g} role="group" aria-labelledby={uid+g}><b id={uid+g}>{g}</b>{list.map(({r,i})=><a key={i} id={optionId(i)} role="option" aria-selected={index===i} className={index===i?'active':''} onClick={remember} href={r.href}>{r.title}{r.sample&&<SampleBadge/>}</a>)}</div>)}</div>}</form>}
