@@ -12,7 +12,7 @@ Remade connects unfinished software and spare hardware with people who can use t
 
 [![RampRoute project lineage in Remade, with branches for offline routing and translation](docs/ramproute.png)](https://remade-seven.vercel.app/build/dec0de00-3114-89c6-8b9e-3da5d52a1edc/lineage)
 
-> RampRoute is fictional. The live site mixes read-only sample posts with member content. Sample profiles, votes, comments and project outcomes are demonstrations. Use the [local demo](#getting-started) to interact with sample posts.
+> RampRoute is fictional. The live site mixes sample posts, marked with a **Sample** badge, with member content. Sample profiles, votes, comments and project outcomes are demonstrations. On the live site you can save and remake samples. Use the [local demo](#getting-started) to vote and comment on them too.
 
 ### Contents
 
@@ -226,7 +226,7 @@ The combined laptop server credits both the laptop conversion and the software a
 - **Persistence.** [Migrations](supabase/migrations) connect profiles to projects, images, history and lineage. Votes, bookmarks, comments, task interest and adoption requests reference projects. Inventory uses track committed quantities. Conversation membership governs message access.
 - **Authorization.** PostgreSQL grants, row-level security (RLS), triggers and database functions enforce rules such as draft visibility and creator-only changes. The app uses a public Supabase key with the caller’s session. Keep privileged keys out of the app.
 - **Files.** [Storage policies](supabase/migrations/008_storage_realtime.sql) restrict writes to user folders. Public buckets accept JPEG, PNG and WebP up to 2 MiB for avatars and 5 MiB for project images. Anyone with a public file URL can retrieve it, even if the associated post is a draft.
-- **Sample content.** The current [mock overlay](lib/server/mock.ts) adds fictional records to hosted views and suggestions without inserting them into PostgreSQL. Actions targeting those records are restricted. The local demo writes sample records to SQLite instead.
+- **Sample content.** The current [mock overlay](lib/server/mock.ts) adds fictional records to hosted views and suggestions without inserting them into PostgreSQL. Members can save and remake them, and [one migration](supabase/migrations/012_sample_links.sql) stores the link from a member’s project to its sample source. Voting, commenting, following and messaging are switched off for samples. The local demo writes sample records to SQLite instead.
 
 ## Testing and validation
 
@@ -234,10 +234,11 @@ Local verification with Node.js 24.22.1. Run commands from the repository root.
 
 | Command | Result | Scope |
 | --- | --- | --- |
-| `npm test` | 133 + 35 passed | Model and matching cases, server behavior, errors and mock content |
-| `npm run test:db` | 30 passed | PostgreSQL policies, lineage, adoption, messaging and consistency in PGlite |
+| `npm test` | 133 + 41 passed | Model and matching cases, server behavior, errors and mock content |
+| `npm run test:db` | 37 passed | PostgreSQL policies, lineage, sample remakes, adoption, messaging and consistency in PGlite |
 | `npm run test:demo` | 8 passed | Fixture integrity, recommendations, repeatable seeding and cleanup |
-| `npm run test:qa` | Passed (63 workflow/model tests, 4 provider tests and browser checks) | Browser workflows, navigation, accessibility checks and simulated providers |
+| `npm run test:qa` | Passed (63 workflow/model tests, 1 seeded demo test, 4 provider tests and browser checks) | Browser workflows, navigation, accessibility checks and simulated providers |
+| `npm run test:e2e` | 14 scenarios passed | Signed-in browser journeys against the real migrations and policies on a throwaway local database |
 | `npx tsc --noEmit --incremental false` | Passed | Strict TypeScript checking |
 | `npm run lint` | Passed | Biome checks for unreachable code, duplicate object keys and unused imports |
 | `npm run build` | Passed | Optimized production build with Supabase settings |
@@ -266,7 +267,7 @@ Stop the server before running `npm run demo:seed` to refresh the sample or `npm
 <details>
 <summary><strong>Use Supabase for development and production</strong></summary>
 
-1. Create a Supabase project. In its SQL editor, run each complete file in [supabase/migrations](supabase/migrations) once in ascending filename order, **001 through 011**. Include `011_related_state.sql` for consistency after edits and deletions. The migrations include storage buckets and Realtime publication setup.
+1. Create a Supabase project. In its SQL editor, run each complete file in [supabase/migrations](supabase/migrations) once in ascending filename order, **001 through 012**. Include `011_related_state.sql` for consistency after edits and deletions, and `012_sample_links.sql` so members can save and remake samples. The migrations include storage buckets and Realtime publication setup.
 2. For a fresh checkout, run `cp .env.example .env.local`. If you already have a local file, edit it in place. Replace the example values below with the project URL and publishable key. Leave demo mode disabled.
 
 ```dotenv
@@ -282,7 +283,7 @@ ENABLE_DEMO_MODE=false
 
 **Production.** With a hosted HTTPS Supabase URL and public key configured, run `npm run build`, then `npm start` to test the production server. SQLite demo mode and loopback Supabase URLs are unavailable in production.
 
-To deploy on Vercel, import the repository as a Next.js project. Set the same public configuration at build and runtime for each environment, using separate Supabase projects for preview and production. Omit demo mode. Set the production Auth site URL and allow both auth paths on the deployed origin. Rebuild after changing public variables. Review the `MOCK_POSTS` setting in [next.config.mjs](next.config.mjs) before opening a community to real members. The current demo overlay does not label fictional posts individually.
+To deploy on Vercel, import the repository as a Next.js project. Set the same public configuration at build and runtime for each environment, using separate Supabase projects for preview and production. Omit demo mode. Set the production Auth site URL and allow both auth paths on the deployed origin. Rebuild after changing public variables. Review the `MOCK_POSTS` setting in [next.config.mjs](next.config.mjs) before opening a community to real members. Sample posts and makers carry a “Sample” badge.
 
 </details>
 
@@ -303,7 +304,7 @@ The following scenarios illustrate what makers **could** do with Remade. The [sa
 
 - **Language coverage.** English rules miss some paraphrases. Evaluate multilingual and embedding-assisted retrieval against the existing test cases and maker feedback.
 - **Scale.** Per-request metadata scans and in-process caches limit growth. Measure latency on larger catalogs before moving retrieval to a persistent index.
-- **Trust.** Label sample posts in the interface and distinguish creator-reported outcomes from independently verified results. Hardware matches still need a manual compatibility check.
+- **Trust.** Distinguish creator-reported outcomes from independently verified results. Hardware matches still need a manual compatibility check.
 
 ## Author
 
